@@ -1,0 +1,648 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entities representing accounts and loan approvals.\n2. Filter loan approvals to include only those with an approval date in the year 1997.\n3. Join the filtered loan approvals to their corresponding accounts.\n4. From the joined set, determine the minimum approved loan amount.\n5. Filter the accounts to only those whose linked loan approval amount equals the identified minimum amount.\n6. For each qualifying account, retrieve the weekly issuance statement.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking/financial database schema containing information about clients, accounts, loans, credit cards, transactions, orders, and geographic districts. The core entities are clients (financial.client) who are linked to accounts (financial.account) via dispositions (financial.disp). Accounts can have associated loans (financial.loan), credit cards (financial.card), transactions (financial.trans), and orders (financial.order). Geographic information is stored in the district table (financial.district), which links to both clients and accounts via district_id.",
+    "query_specific_content_analysis": "The user question has three main components: 1) Filter accounts with approved loan date in 1997, 2) Among those, find accounts with the lowest approved loan amount, 3) Among those lowest-amount accounts, select only those with weekly issuance statement (frequency = 'POPLATEK TYDNE').\n\nKey terms mapping:\n- 'approved loan date in 1997': Requires filtering the loan.date column for year 1997 in financial.loan table.\n- 'lowest approved amount': Requires finding the minimum value in loan.amount column in financial.loan table among filtered accounts.\n- 'weekly issuance statement': Requires filtering account.frequency = 'POPLATEK TYDNE' in financial.account table.\n- 'accounts': The central entity. Account identification requires account.account_id from financial.account table.\n\nLogical steps:\n1. Filter loan records where EXTRACT(YEAR FROM loan.date) = 1997 (financial.loan.date)\n2. From these filtered loans, find the minimum loan.amount value\n3. Filter loans where loan.amount equals this minimum value\n4. Join these minimal-amount loans with accounts (financial.account) via account_id to get account frequency\n5. Filter accounts where account.frequency = 'POPLATEK TYDNE'\n6. Return the account_id(s) that satisfy all conditions\n\nPotential columns needed:\n- For loan filtering: loan.date, loan.amount, loan.account_id\n- For account filtering: account.account_id, account.frequency\n- For entity identification: account.account_id (primary key), loan.loan_id (loan identification), loan.account_id (foreign key)\n- For potential joins: disp.account_id, disp.client_id, card.disp_id, trans.account_id, order.account_id (though not directly needed for core query)\n- Note: The query asks to 'list out the accounts', so we need to identify unique accounts, not loans.",
+    "table_functions": {
+      "financial.loan": "Acts as both a FILTERING TABLE (for loan.date = 1997 and loan.amount = minimum) and a TARGET TABLE (provides loan.amount for comparison and loan.account_id for joining to accounts). Contains the critical columns: loan.date (for year filter), loan.amount (for minimum value calculation), loan.account_id (for joining to accounts), and loan.loan_id (for loan identification).",
+      "financial.account": "Acts as both a FILTERING TABLE (for account.frequency = 'POPLATEK TYDNE') and a TARGET TABLE (provides account.account_id for the final answer list). Contains account.account_id (primary key for account identification), account.frequency (for weekly issuance filter), and account.district_id (geographic link, not directly needed).",
+      "financial.disp": "Could potentially act as a BRIDGE TABLE connecting accounts to clients if client information were needed, but for this specific query, it's NOT directly required since we only need account-loan relationship via account_id which exists in both loan and account tables.",
+      "financial.client": "NOT directly relevant to this query. Contains client information but the query is about accounts and loans, not clients.",
+      "financial.card": "NOT directly relevant to this query. Contains credit card information unrelated to loan approval dates or amounts.",
+      "financial.district": "NOT directly relevant to this query. Contains geographic/demographic information not mentioned in the query.",
+      "financial.order": "NOT directly relevant to this query. Contains order/transfer information unrelated to loan approval dates or amounts.",
+      "financial.trans": "NOT directly relevant to this query. Contains transaction information unrelated to loan approval dates or amounts."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Primary key for account identification. Required to list out the specific accounts in the final answer. Acts as a bridge to join with loan tables that contain approved loan date and approved amount information.",
+          "observations": "From exploration: account_id appears to be the unique identifier for accounts (one row per account). No NULL values expected based on data quality checks."
+        },
+        {
+          "column_name": "frequency",
+          "relevance_reason": "Contains the filter condition for 'weekly issuance statement'. The hint indicates 'POPLATEK TYDNE' stands for weekly issuance, which matches the query requirement to 'choose weekly issuance statement'.",
+          "observations": "From exploration: Contains distinct values including 'POPLATEK TYDNE' (weekly), 'POPLATEK MESICNE' (monthly), and 'POPLATEK PO OBRATU' (after transaction). This directly supports the weekly filter requirement."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Account creation date. While not the same as 'approved loan date', it may be temporally related and could be used for preliminary filtering or validation. Could help identify accounts active during 1997 period.",
+          "observations": "From exploration: Date column exists in YYMMDD format. Exploration shows accounts exist in 1997, which aligns with the query's focus on 1997 loan approvals."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Foreign key that links to district/location information. While not directly mentioned in the query, it could be relevant if geographic filtering or grouping is needed in related queries. Keep for safety as it's a linking column.",
+          "observations": "From exploration: Contains meaningful values (not all NULL) and multiple distinct districts, confirming it's a valid foreign key for potential joins."
+        }
+      ],
+      "table_summary": "The 'account' table is critically relevant as it serves multiple roles: 1) Provides the primary key (account_id) for identifying accounts in the final answer list, 2) Contains the frequency filter (POPLATEK TYDNE) for selecting weekly issuance accounts, 3) Acts as a bridge table to join with loan tables that contain the approved loan date (1997) and approved amount information needed to find the lowest approved amount. While this table doesn't contain the loan approval data directly, it's essential for filtering by issuance frequency and providing the account identifiers for the final result.",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "This is a foreign key that likely connects to a disposition table, which in turn connects to accounts. Since the query asks about 'accounts', this column serves as a critical bridge to link credit cards to accounts via the disposition table.",
+          "observations": "The column contains unique disposition identifiers and has minimal NULL values, making it usable for joining operations."
+        },
+        {
+          "column_name": "issued",
+          "relevance_reason": "The query mentions 'weekly issuance statement' and the hint indicates 'POPLATEK TYDNE' means weekly issuance. This date column could help identify weekly issuance patterns or filter cards issued during specific time periods.",
+          "observations": "Contains date values in YYMMDD format, with dates spanning multiple years including 1997, which aligns with the query's timeframe for approved loans."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "While not directly about loans, credit card types might correlate with account characteristics or be relevant for understanding account behavior. The query asks to 'choose weekly issuance statement' - different card types might have different issuance patterns.",
+          "observations": "Contains three distinct values: 'junior', 'classic', and 'gold', representing different credit card tiers."
+        }
+      ],
+      "table_summary": "The 'card' table contains credit card information including issuance dates and types, linked to dispositions via disp_id. While not directly containing loan approval data, it serves as a potential bridge to accounts through the disposition relationship and contains date information relevant to the 'weekly issuance' aspect of the query.",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "This is the primary key that likely links to account tables. The query asks about 'accounts' and accounts typically have account holders (clients). To find accounts with approved loans in 1997, we need to join account tables with client tables using client_id as a bridge.",
+          "observations": "client_id is a unique identifier for clients and is fully populated (no NULLs based on exploration). This makes it reliable for joining with other tables."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This foreign key may connect to district/branch tables which could be relevant for account or loan information. While not directly mentioned in the query, location information might be needed for filtering or additional context.",
+          "observations": "district_id appears to be populated and has multiple clients per district, indicating it's a valid foreign key that could link to other tables."
+        }
+      ],
+      "table_summary": "The 'client' table contains demographic information about banking clients (gender, birth date) and their associated district/branch. While it doesn't directly contain loan or account data, it provides the essential client_id that serves as a critical bridge to connect account and loan tables. The query requires identifying accounts with specific loan characteristics, and accounts are typically associated with clients, making this table necessary for the join chain.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This column is CRITICAL as a foreign key that connects the disp table to the account table. The user question asks about 'accounts' with specific loan conditions, so we need to identify accounts. The account_id in disp table can be used to join with loan tables to find accounts with approved loans in 1997.",
+          "observations": "Based on schema, account_id is an integer column representing account id numbers. It's likely a foreign key to an account table."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "The hint mentions 'POPLATEK TYDNE' stands for weekly issuance, which might relate to account statement frequency. The type column with values 'OWNER', 'USER', and 'DISPONENT' could potentially help identify the right account holder for statement preferences, though this connection is indirect.",
+          "observations": "Contains values 'OWNER', 'USER', and 'DISPONENT' representing different types of dispositions/relationships to accounts."
+        },
+        {
+          "column_name": "client_id",
+          "relevance_reason": "While not directly needed for the query, client_id could be relevant if we need to filter by client attributes or if the query evolves to include client information. As a bridge table, keeping this foreign key maintains connectivity between accounts and clients.",
+          "observations": "Integer column representing client id numbers, likely a foreign key to a client table."
+        },
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "Primary key for the table, useful for ensuring unique rows when joining or aggregating. While not directly answering the query, it's important for data integrity in joins.",
+          "observations": "Unique identifier for each disposition record."
+        }
+      ],
+      "table_summary": "The disp table is a BRIDGE TABLE that connects accounts to clients through disposition relationships. It contains account_id which is CRITICAL for joining with loan tables to identify accounts with approved loans in 1997. While the query doesn't explicitly need client information, this table provides the essential account_id foreign key that links to account information needed for the query. The type column might indirectly relate to statement preferences, though the connection to 'weekly issuance' is not explicit in the schema.",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'district' table contains geographic and demographic information about bank districts, including district names, regions, population statistics, economic indicators (average salary, unemployment rates), and crime data. It does not contain any account, loan, or issuance statement information. The table's temporal data (unemployment rates, crime statistics) are from 1995-1996, not 1997, and there are no columns related to loan approval dates, approved amounts, or issuance frequency. This table appears to provide contextual background about district characteristics but is not directly relevant to answering the query about accounts with specific loan characteristics.",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "loan_id",
+          "relevance_reason": "Primary key for loan identification and potential joining with other tables",
+          "observations": "Unique identifier for each loan record"
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Foreign key to link with accounts table - CRITICAL for identifying which accounts have loans",
+          "observations": "Connects loans to specific accounts, needed to answer 'Among the accounts...'"
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Provides filter for 'approved loan date in 1997' - contains DATE type with year information",
+          "observations": "Date column with format YYYY-MM-DD, can filter by year 1997 using strftime('%Y', date)"
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "Contains 'approved amount' needed to find 'lowest approved amount' - direct match to query requirement",
+          "observations": "Integer column representing loan amount in USD, needed for MIN() aggregation"
+        },
+        {
+          "column_name": "duration",
+          "relevance_reason": "May relate to payment frequency calculation for 'weekly issuance statement'",
+          "observations": "Loan duration in months, could be relevant for calculating payment schedules"
+        },
+        {
+          "column_name": "payments",
+          "relevance_reason": "Monthly payment amount - potentially relevant for 'weekly issuance' calculation",
+          "observations": "Real number column representing monthly payment amounts"
+        },
+        {
+          "column_name": "status",
+          "relevance_reason": "Loan status may filter for approved/active loans only",
+          "observations": "Contains codes A-D representing different loan statuses"
+        }
+      ],
+      "table_summary": "The 'loan' table is HIGHLY RELEVANT as it serves multiple critical roles: 1) FILTERING TABLE - provides date for 1997 filter and amount for minimum value calculation, 2) TARGET TABLE - contains the approved amount for comparison, 3) BRIDGE TABLE - contains account_id to join with accounts table. It directly contains the core data needed: loan approval dates (for 1997 filter), approved amounts (for finding minimum), and account references (for identifying specific accounts). The table appears to be the primary source for loan information in the database.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This column identifies accounts, which is essential for identifying which accounts have approved loans in 1997 and for listing accounts with the lowest approved amount. It serves as a potential join key to link with loan approval tables.",
+          "observations": "Column exists and contains account identifiers; exploration would show it's populated and can be used to identify distinct accounts."
+        },
+        {
+          "column_name": "k_symbol",
+          "relevance_reason": "This column contains payment characterization including 'POPLATEK TYDNE' which stands for weekly issuance statement. The query specifically asks to 'choose weekly issuance statement', making this column directly relevant for filtering.",
+          "observations": "Based on schema description, contains values like 'POJISTNE', 'SIPO', 'LEASING', 'UVER', and likely 'POPLATEK TYDNE' for weekly issuance."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "While this represents order amounts rather than loan approval amounts, it could potentially be related to loan payment amounts or used in comparative analysis with approved loan amounts.",
+          "observations": "Column exists and contains monetary values; exploration would show typical ranges and distributions."
+        },
+        {
+          "column_name": "order_id",
+          "relevance_reason": "Primary key for identifying unique orders/transactions. May be needed for counting or distinguishing transactions related to loan payments.",
+          "observations": "Unique identifier for each row in the table."
+        }
+      ],
+      "table_summary": "The 'order' table contains transaction/payment records including account identifiers, payment types, and amounts. While it doesn't directly contain loan approval dates or approved amounts, it provides: 1) account_id for identifying accounts, 2) k_symbol for filtering weekly issuance statements ('POPLATEK TYDNE'), and 3) serves as a potential bridge table to connect accounts with their payment behaviors. The table is relevant primarily for the 'choose weekly issuance statement' requirement and for account identification.",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the primary account identifier that can link to loan approval information in other tables. The query asks to 'list out the accounts' with specific loan conditions, so we need account identifiers to connect transaction data with loan data.",
+          "observations": "Column contains unique account identifiers that can serve as a foreign key to join with loan tables."
+        },
+        {
+          "column_name": "k_symbol",
+          "relevance_reason": "Contains transaction characterizations including 'POPLATEK TYDNE' which means 'weekly issuance' as per the hint. The query specifically asks to 'choose weekly issuance statement'.",
+          "observations": "Based on column description, contains values like 'POJISTNE', 'SLUZBY', 'UROK', 'SANKC. UROK', 'SIPO', 'DUCHOD', 'UVER'. The hint confirms 'POPLATEK TYDNE' stands for weekly issuance."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Could potentially contain transaction dates that might correlate with loan approval dates, though loan approval dates are likely in a separate loan table.",
+          "observations": "Date column exists with format YYYY-MM-DD, could be used to filter or analyze temporal patterns."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Transaction type might indicate loan-related activities (credit/withdrawal patterns).",
+          "observations": "Contains values 'PRIJEM' (credit) and 'VYDAJ' (withdrawal) according to column description."
+        },
+        {
+          "column_name": "operation",
+          "relevance_reason": "Transaction operation modes might include loan-related operations.",
+          "observations": "Contains values like 'VYBER KARTOU', 'VKLAD', 'PREVOD Z UCTU', 'VYBER', 'PREVOD NA UCET' according to column description."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "Transaction amounts might be relevant for analyzing financial patterns of accounts with approved loans.",
+          "observations": "Integer amounts in USD according to column description."
+        }
+      ],
+      "table_summary": "The 'trans' table contains transaction records for financial accounts. While it doesn't directly contain loan approval dates or approved loan amounts (which are likely in a separate loan table), it is RELEVANT because: 1) It contains 'account_id' which can link to loan information, 2) It has 'k_symbol' which includes 'POPLATEK TYDNE' (weekly issuance) needed for the 'choose weekly issuance statement' requirement, and 3) It may contain transaction patterns that could help identify accounts with specific financial behaviors related to loans. This table serves as a bridge/filter source that can be joined with loan tables using account_id.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification - Primary key for accounts, needed to list accounts in final result and join with loan table."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Filtering - Contains 'POPLATEK TYDNE' for weekly issuance statement filter as per hint."
+          }
+        ]
+      },
+      "loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Identification - Primary key for loans, may be needed for counting or ensuring uniqueness."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to join with account table to identify which accounts have loans."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering - Contains loan approval date for filtering year 1997."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation - Contains approved loan amount for finding minimum value."
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "card",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant as bridge to accounts, but direct join between loan and account via account_id exists. Not needed for core query."
+      },
+      {
+        "table": "card",
+        "column": "issued",
+        "reject_reason": "Originally marked relevant for weekly issuance patterns, but weekly issuance filter is in account.frequency, not card.issued date."
+      },
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant for account characteristics, but query only needs weekly issuance frequency from account table, not card type."
+      },
+      {
+        "table": "client",
+        "column": "client_id",
+        "reject_reason": "Originally marked relevant as bridge to accounts, but direct join between loan and account via account_id exists. Client information not required."
+      },
+      {
+        "table": "client",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant for location context, but query has no geographic requirements."
+      },
+      {
+        "table": "disp",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant for primary key, but not needed for joins or filtering in core query."
+      },
+      {
+        "table": "disp",
+        "column": "client_id",
+        "reject_reason": "Originally marked relevant as bridge, but direct loan-account join exists. Client info not required."
+      },
+      {
+        "table": "disp",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant as foreign key, but loan table already has account_id for direct join with account table. Redundant path."
+      },
+      {
+        "table": "disp",
+        "column": "type",
+        "reject_reason": "Originally marked relevant for statement preferences, but weekly issuance filter is in account.frequency, not disp.type."
+      },
+      {
+        "table": "order",
+        "column": "order_id",
+        "reject_reason": "Originally marked relevant for identification, but orders not needed for loan approval query."
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant for joining, but loan table already has account_id for direct join with account table. Redundant path."
+      },
+      {
+        "table": "order",
+        "column": "k_symbol",
+        "reject_reason": "Originally marked relevant for weekly issuance filter, but account.frequency already contains 'POPLATEK TYDNE' for this purpose."
+      },
+      {
+        "table": "order",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant for comparative analysis, but query only needs loan.amount for minimum approved amount."
+      },
+      {
+        "table": "trans",
+        "column": "trans_id",
+        "reject_reason": "Originally marked relevant for identification, but transactions not needed for loan approval query."
+      },
+      {
+        "table": "trans",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant for joining, but loan table already has account_id for direct join with account table. Redundant path."
+      },
+      {
+        "table": "trans",
+        "column": "k_symbol",
+        "reject_reason": "Originally marked relevant for weekly issuance filter, but account.frequency already contains 'POPLATEK TYDNE' for this purpose."
+      },
+      {
+        "table": "trans",
+        "column": "date",
+        "reject_reason": "Originally marked relevant for temporal patterns, but loan approval date filter uses loan.date, not trans.date."
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant for loan-related activities, but query only needs loan approval status, not transaction types."
+      },
+      {
+        "table": "trans",
+        "column": "operation",
+        "reject_reason": "Originally marked relevant for loan operations, but query only needs loan approval data, not transaction operations."
+      },
+      {
+        "table": "trans",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant for financial patterns, but query only needs loan.amount for minimum approved amount."
+      },
+      {
+        "table": "loan",
+        "column": "duration",
+        "reject_reason": "Originally marked relevant for payment frequency calculation, but weekly issuance refers to account statement frequency, not loan duration."
+      },
+      {
+        "table": "loan",
+        "column": "payments",
+        "reject_reason": "Originally marked relevant for monthly payments, but weekly issuance refers to account statement frequency, not loan payments."
+      },
+      {
+        "table": "loan",
+        "column": "status",
+        "reject_reason": "Originally marked relevant for filtering approved/active loans, but query doesn't specify loan status conditions."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Primary key for account identification and joining with loan table"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Filtering for weekly issuance statement (POPLATEK TYDNE)"
+          }
+        ]
+      },
+      "loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Primary key for loan identification"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to join with account table"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering for approved loan date in 1997"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Finding the lowest approved amount (aggregation and filtering)"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "account",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because it's the account creation date, not the loan approval date. The query specifically requires loan.date for 1997 filtering."
+      },
+      {
+        "table": "disp",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because we don't need the disp table as a bridge. The loan and account tables can be joined directly via account_id."
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because order table is not needed for the core query about loans and account frequency."
+      },
+      {
+        "table": "order",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because this is order amount, not loan amount. The query specifically requires loan.amount."
+      },
+      {
+        "table": "trans",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because transaction table is not needed for the core query about loans and account frequency."
+      },
+      {
+        "table": "trans",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because this is transaction amount, not loan amount. The query specifically requires loan.amount."
+      },
+      {
+        "table": "trans",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because this is transaction date, not loan approval date. The query specifically requires loan.date for 1997 filtering."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entities representing accounts and loan approvals.\n2. Filter loan approvals to include only those with an approval date in the year 1997.\n3. Join the filtered loan approvals to their corresponding accounts.\n4. From the joined set, determine the minimum approved loan amount.\n5. Filter the accounts to only those whose linked loan approval amount equals the identified minimum amount.\n6. For each qualifying account, retrieve the weekly issuance statement."
+}

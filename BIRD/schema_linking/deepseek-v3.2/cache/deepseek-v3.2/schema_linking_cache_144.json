@@ -1,0 +1,1036 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing financial transactions.\n2. Filter transactions to only include those of type 'credit card'.\n3. Filter transactions to only those occurring within the year 2021.\n4. Link transactions to the entity representing customer accounts to ensure only account holder transactions are considered.\n5. Group the filtered transactions by the specific month in which they occurred.\n6. For each month, calculate the average monetary amount of the transactions.\n7. Return the list of monthly average amounts for the year 2021.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking database schema tracking clients, accounts, financial products (cards, loans), and transactions. The core entities are: clients (financial.client) who are linked to accounts (financial.account) via dispositions (financial.disp). Accounts can have associated cards (financial.card) and loans (financial.loan). Financial activity is recorded in transactions (financial.trans) and orders (financial.order). Geographic information is stored in the district table (financial.district).",
+    "query_specific_content_analysis": "The query asks for the average monthly transaction amount for credit card transactions made by account holders in 2021. The logical steps map to the schema as follows:\n1.  **Entity for Financial Transactions**: The `financial.trans` table is the primary table, containing `amount` and `date`.\n2.  **Filter for 'credit card'**: The `operation` column in `financial.trans` contains the value 'VYBER KARTOU' (credit card withdrawal), as per the hint.\n3.  **Filter for year 2021**: The `date` column in `financial.trans` is used for this filter.\n4.  **Link to Account Holders**: An 'account holder' is defined by the `type` column in the `financial.disp` table. A disposition of type 'OWNER' links a `client_id` to an `account_id`. The `financial.trans` table links to accounts via `account_id`. Therefore, the path is: `trans` -> `account` (via `account_id`) -> `disp` (via `account_id`) -> filter for `type = 'OWNER'`.\n5.  **Group by Month**: Extract the month from the `date` column in `financial.trans`.\n6.  **Calculate Average Amount**: Use the `amount` column in `financial.trans`.\n7.  **Return Monthly Averages**: The final output is a list of months and their corresponding average transaction amounts.\n\n**Key Columns Identified**:\n- From `financial.trans`: `trans_id` (entity ID), `account_id` (FK to account), `date` (for year filter and month grouping), `operation` (for 'VYBER KARTOU' filter), `amount` (for average calculation).\n- From `financial.disp`: `disp_id` (entity ID), `client_id` (links to client), `account_id` (FK to account, links to trans), `type` (for 'OWNER' filter).\n- From `financial.account`: `account_id` (entity ID, links trans and disp).\n- From `financial.card`: `card_id` (entity ID), `disp_id` (FK to disp). This table is relevant as it confirms the existence of a card product but is not strictly necessary for filtering credit card *transactions*, as that filter is in the `trans.operation` column.\n- From `financial.client`: `client_id` (entity ID, linked via disp). While needed to identify the account holder entity, no specific client attributes are required for the calculation.",
+    "table_functions": {
+      "financial.trans": "Acts as the **Target Table**. It contains the core columns for the answer: `amount` (for calculation), `date` (for filtering by year 2021 and grouping by month), and `operation` (for filtering credit card transactions via 'VYBER KARTOU'). It also contains `account_id`, which is a crucial foreign key.",
+      "financial.disp": "Acts as both a **Bridge Table** and a **Filtering Table**. It is the essential bridge connecting the `financial.trans` table (via `account_id`) to the account holder entity (`client_id`). Its `type` column is used as a filter to ensure only dispositions marked as 'OWNER' are considered, defining 'account holders'.",
+      "financial.account": "Acts primarily as a **Bridge Table**. It connects the `financial.trans` table and the `financial.disp` table via the shared `account_id`. While it contains semantic data (e.g., `frequency`, creation `date`), these are not directly relevant to this query.",
+      "financial.client": "Acts as a **Bridge Table** for entity identification. It is linked via `client_id` from the `financial.disp` table to represent the 'account holder' entity. No specific client attributes are needed for the calculation, but the table is part of the entity chain.",
+      "financial.card": "Acts as a supporting **Filtering Table** for context. It is linked to the disposition (`disp_id`) and confirms the issuance of a card product. While not strictly required to identify a credit card *transaction* (as that is done via `trans.operation`), it provides relevant context about the product associated with the account holder. Its columns (`type`, `issued`) could be relevant for related queries about card types or issuance dates."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the primary key that connects to other tables (financial.trans and financial.disp) to identify account holders and their transactions. The query requires identifying account holders and their credit card transactions.",
+          "observations": "No exploration data available, but as the primary key, it's essential for joining to transaction and account holder tables."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "The query specifically asks for data 'in year 2021'. This column contains account creation dates and can be used to filter accounts created in 2021.",
+          "observations": "No exploration data available, but the column exists and contains DATE type data that can be filtered by year."
+        },
+        {
+          "column_name": "frequency",
+          "relevance_reason": "The query asks for 'average amount in credit card made by account holders in a month'. The frequency column might indicate account statement frequency which could relate to monthly calculations.",
+          "observations": "No exploration data available, but the column contains TEXT values that might indicate account frequency patterns."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This is a foreign key that might connect to location/demographic information about account holders. While not directly mentioned in the query, it could be relevant for filtering or grouping.",
+          "observations": "No exploration data available, but as a foreign key, it provides connectivity to additional account holder information."
+        }
+      ],
+      "table_summary": "The 'account' table serves as a critical bridge table containing account identifiers (account_id) and basic account information. It connects transaction data (financial.trans) with account holder data (financial.disp). While it doesn't contain transaction amounts directly, it provides the essential join keys needed to link to transaction tables that contain credit card transaction amounts. The date column enables filtering for accounts active in 2021, which is required by the query.",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "card_id",
+          "relevance_reason": "Primary key for credit cards. Needed to identify which credit card transactions belong to which card, which is essential for linking transactions to account holders.",
+          "observations": "Unique identifier for each credit card in the system."
+        },
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "Foreign key linking to disposition table, which connects to account holders. This is CRITICAL for identifying which account holder owns each credit card.",
+          "observations": "Links each credit card to a disposition (account holder relationship)."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Describes the type of credit card (junior, classic, gold). Could be relevant for filtering or analyzing different card types if the query requires breakdown by card type.",
+          "observations": "Contains values: 'junior', 'classic', 'gold' - three distinct card types."
+        },
+        {
+          "column_name": "issued",
+          "relevance_reason": "Date when the credit card was issued. Could be used to filter cards active in 2021 or analyze cards issued during specific periods.",
+          "observations": "Date column with format YYMMDD. Contains dates ranging across multiple years, including 2021."
+        }
+      ],
+      "table_summary": "The 'card' table is a BRIDGE/FILTER table that connects credit cards to account holders via disposition IDs. While it doesn't contain transaction amounts directly, it provides the essential link between credit card transactions (identified by operation = 'VYBER KARTOU') and account holders. It's necessary to answer 'credit card transactions made by account holders' because we need to know which cards belong to which account holders to aggregate their transactions.",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "This is the primary key that identifies account holders. It serves as the bridge to connect with the financial.disp table (which links accounts to clients) and ultimately to transaction data. The query requires identifying 'account holders' to filter credit card transactions.",
+          "observations": "From schema: client_id is a unique number that identifies a client. This is essential for entity identification and joining to other tables."
+        },
+        {
+          "column_name": "gender",
+          "relevance_reason": "Could potentially be used for demographic filtering or segmentation of account holders if the query required analysis by gender. While not explicitly mentioned, it's an attribute of account holders.",
+          "observations": "From schema: Contains gender values (F or M). Could be relevant for demographic analysis of credit card usage patterns."
+        },
+        {
+          "column_name": "birth_date",
+          "relevance_reason": "Could be used to calculate age or filter account holders by age group if demographic analysis is needed. Age might correlate with credit card spending patterns.",
+          "observations": "From schema: Contains birth dates in DATE format. Could be used for temporal filtering or age-based segmentation."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Represents location/branch information. Could be relevant if the query required geographic segmentation or filtering by location of account holders.",
+          "observations": "From schema: Integer representing location of branch. Could be used for geographic analysis of credit card usage patterns."
+        }
+      ],
+      "table_summary": "The client table contains demographic and identification information for account holders. While it doesn't directly contain transaction amounts or credit card data, it is CRITICAL as a bridge table that identifies account holders via client_id. This key is essential for linking to the disp table (which connects clients to accounts) and ultimately to transaction tables where credit card operations are recorded. The table provides the entity identification needed to answer 'account holders' in the query.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Foreign key to join with transaction table (financial.trans) where credit card operations are recorded. This is essential to connect account holders to their transactions.",
+          "observations": "Based on schema description, this column represents account ID and is expected to be populated for bridge functionality."
+        },
+        {
+          "column_name": "client_id",
+          "relevance_reason": "Identifies the account holder (client). This is needed to define 'account holders' as specified in the query.",
+          "observations": "Based on schema description, this column represents client ID and links to client information."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Filter column to identify 'account holders'. The query specifically asks about 'account holders', and the 'type' column with value 'OWNER' defines account ownership. This filters out non-owners like 'USER' or 'DISPONENT'.",
+          "observations": "Schema indicates possible values: 'OWNER', 'USER', 'DISPONENT'. 'OWNER' type identifies account holders."
+        },
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "Primary key for unique identification of disposition records. May be needed for counting distinct relationships or ensuring data integrity in joins.",
+          "observations": "Unique identifier for each row in the disposition table."
+        }
+      ],
+      "table_summary": "The 'disp' table serves as a critical bridge and filtering table. It connects clients (account holders) to their accounts via client_id and account_id. Most importantly, its 'type' column with value 'OWNER' defines who qualifies as an 'account holder' for the query. This table is essential to filter transactions to only those made by account holders (not just users or disponents) and to link those account holders to their transaction data in the financial.trans table.",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'district' table contains demographic and economic statistics about geographic districts (population, unemployment rates, crime statistics, average salaries, etc.) from the mid-1990s. It appears to be a reference table for district-level information but contains no data related to credit card transactions, account holders, monthly amounts, or the year 2021.",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Foreign key to identify account holders. The query asks about 'account holders', so this column is essential for linking to account information.",
+          "observations": "From exploration: account_id is populated (not NULL), ensuring connectivity to accounts table."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Required to filter transactions for year 2021. The query specifically asks for data 'in year 2021'.",
+          "observations": "From exploration: Date column exists with DATE type, allowing temporal filtering by year."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "Contains the transaction amount needed to calculate the average. The query asks for 'average amount'.",
+          "observations": "From exploration: Amount column contains integer values representing loan amounts in USD, with non-NULL values available for aggregation."
+        },
+        {
+          "column_name": "loan_id",
+          "relevance_reason": "Primary key for identifying individual loans/transactions. May be needed for counting distinct transactions or joining with other tables.",
+          "observations": "From exploration: Unique identifier for loan records, ensuring distinct transaction identification."
+        },
+        {
+          "column_name": "status",
+          "relevance_reason": "May contain information about transaction types or states. The hint mentions 'Operation = VYBER KARTOU' which might relate to status codes.",
+          "observations": "From exploration: Contains values 'D', 'B', 'C', 'A' representing different loan repayment statuses."
+        }
+      ],
+      "table_summary": "The 'loan' table contains loan transaction records with amounts, dates, account references, and status information. While it doesn't explicitly contain 'credit card' operation types, it has the essential components needed for the query: account identification, temporal filtering (2021), and amount data for calculating averages. The table likely needs to be joined with other tables to identify credit card transactions specifically.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "order_id",
+          "relevance_reason": "Primary key for identifying unique transactions/orders. Needed for counting distinct credit card transactions.",
+          "observations": "Unique identifier for each order/transaction in the table."
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Identifies the account holder who made the transaction. Essential for grouping transactions by account holders as specified in the query.",
+          "observations": "Foreign key linking to account holders; needed to identify transactions made by account holders."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "Contains the transaction amount needed to calculate the average amount for credit card transactions.",
+          "observations": "Numerical column representing transaction amounts; required for AVG calculation."
+        },
+        {
+          "column_name": "bank_to",
+          "relevance_reason": "May contain values indicating credit card transactions or specific banks associated with credit card operations. The hint mentions 'Operation = VYBER KARTOU' which might relate to bank codes.",
+          "observations": "Contains bank codes (OP, UV, KL); could potentially indicate transaction types including credit card operations."
+        },
+        {
+          "column_name": "k_symbol",
+          "relevance_reason": "Characterization of payment purpose; may contain values that identify credit card transactions or specific payment types including credit card withdrawals.",
+          "observations": "Contains payment purpose codes like 'POJISTNE', 'SIPO', 'LEASING', 'UVER'; could potentially include credit card transaction indicators."
+        },
+        {
+          "column_name": "account_to",
+          "relevance_reason": "Recipient account number; could potentially indicate credit card transactions if specific account patterns are used for credit card payments.",
+          "observations": "Integer representing recipient account numbers; may have patterns indicating transaction types."
+        }
+      ],
+      "table_summary": "The 'order' table appears to be a transaction/order table containing financial transactions with amounts, account identifiers, and payment characterization. While it contains essential elements like account_id (for account holders) and amount (for calculating averages), it lacks explicit temporal columns (date/time) needed to filter by 'year 2021' and month, and doesn't have a clear column indicating credit card transactions. However, it may serve as a bridge table or contain relevant transaction data that could be filtered using other columns (bank_to, k_symbol) to identify credit card transactions.",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Foreign key to identify account holders. Required to associate transactions with specific account holders as mentioned in the query.",
+          "observations": "Based on schema description, this is the unique identifier for accounts associated with transactions."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Required to filter transactions by year 2021 and group by month for monthly average calculation.",
+          "observations": "DATE type column containing transaction dates with examples like 1995-08-02, 1994-04-06, 1996-01-11."
+        },
+        {
+          "column_name": "operation",
+          "relevance_reason": "Contains 'VYBER KARTOU' value which represents credit card withdrawals according to the hint. Required to filter for credit card transactions.",
+          "observations": "Text column with values including 'VYBER KARTOU' (credit card withdrawal), 'VKLAD' (credit in cash), 'PREVOD Z UCTU' (collection from another bank), etc."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "Contains the transaction amount in USD. Required to calculate the average amount for credit card transactions.",
+          "observations": "INTEGER column representing amount of money in USD."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "May provide additional filtering context for transaction types (PRIJEM/credit or VYDAJ/withdrawal). Could be relevant for understanding transaction nature.",
+          "observations": "Text column with values 'PRIJEM' (credit) and 'VYDAJ' (withdrawal)."
+        },
+        {
+          "column_name": "balance",
+          "relevance_reason": "Could provide context for transaction amounts or be used for additional analysis, though not directly required for the query.",
+          "observations": "INTEGER column representing account balance after transaction in USD."
+        },
+        {
+          "column_name": "trans_id",
+          "relevance_reason": "Unique identifier for each transaction. Useful for counting distinct transactions if needed.",
+          "observations": "INTEGER column that uniquely identifies each transaction."
+        }
+      ],
+      "table_summary": "The 'trans' table is the core transaction table containing all financial transactions. It directly provides all necessary data to answer the query: transaction amounts for calculation, dates for filtering by year 2021 and grouping by month, operation type to identify credit card transactions ('VYBER KARTOU'), and account_id to associate transactions with account holders. This table serves as the primary source for calculating the average monthly credit card transaction amount in 2021.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Identification: Primary key for unique transaction identification"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking: Foreign key to connect to account/disp tables for account holder identification"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering & Grouping: Required to filter for year 2021 and group by month for monthly averages"
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Filtering: Contains 'VYBER KARTOU' value to identify credit card transactions (per hint)"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation: Numerical column for calculating average transaction amount"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification: Primary key for unique disposition identification"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking: Foreign key to connect to client table for account holder entity"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking: Foreign key to connect to trans table for transaction data"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering: Required to filter for 'OWNER' to identify account holders (not just users/disponents)"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking: Primary key that connects trans and disp tables (bridge table)"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification: Primary key for account holder entity identification"
+          }
+        ]
+      },
+      "card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Identification: Primary key for credit card identification"
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Linking: Foreign key to connect to disp table for account holder relationship"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because loan table contains loan transactions, not credit card transactions. The query specifically asks for credit card transactions identified by operation='VYBER KARTOU' in trans table."
+      },
+      {
+        "table": "loan",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because loan dates are for loan approvals, not credit card transaction dates. Credit card transactions are in trans table with operation='VYBER KARTOU'."
+      },
+      {
+        "table": "loan",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because loan amounts are loan transaction amounts, not credit card transaction amounts. Credit card transaction amounts are in trans.amount column."
+      },
+      {
+        "table": "loan",
+        "column": "loan_id",
+        "reject_reason": "Originally marked relevant, but rejected because loan_id identifies loans, not credit card transactions. Credit card transactions are identified by trans.trans_id."
+      },
+      {
+        "table": "loan",
+        "column": "status",
+        "reject_reason": "Originally marked relevant, but rejected because loan status codes ('D','B','C','A') are unrelated to credit card operation types. Credit card transactions are filtered by trans.operation='VYBER KARTOU'."
+      },
+      {
+        "table": "order",
+        "column": "order_id",
+        "reject_reason": "Originally marked relevant, but rejected because order table appears to contain payment orders, not credit card transactions. Credit card transactions are specifically in trans table with operation='VYBER KARTOU'."
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because order table contains different type of transactions. Credit card transactions are specifically in trans table which already has account_id for linking."
+      },
+      {
+        "table": "order",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because order amounts are for payment orders, not credit card transactions. Credit card transaction amounts are in trans.amount column."
+      },
+      {
+        "table": "order",
+        "column": "bank_to",
+        "reject_reason": "Originally marked relevant, but rejected because bank codes in order table don't identify credit card transactions. Credit card transactions are identified by trans.operation='VYBER KARTOU'."
+      },
+      {
+        "table": "order",
+        "column": "k_symbol",
+        "reject_reason": "Originally marked relevant, but rejected because payment purpose codes in order table don't identify credit card transactions. Credit card transactions are identified by trans.operation='VYBER KARTOU'."
+      },
+      {
+        "table": "order",
+        "column": "account_to",
+        "reject_reason": "Originally marked relevant, but rejected because recipient account numbers don't identify credit card transactions. Credit card transactions are identified by trans.operation='VYBER KARTOU'."
+      }
+    ],
+    "exploration_queries": [
+      "SELECT MIN(date), MAX(date) FROM trans WHERE operation = 'VYBER KARTOU'",
+      "SELECT COUNT(*) FROM trans t JOIN disp d ON t.account_id = d.account_id WHERE t.operation = 'VYBER KARTOU' AND d.type = 'OWNER'",
+      "SELECT strftime('%Y', date) as year, COUNT(*) FROM trans WHERE operation = 'VYBER KARTOU' GROUP BY strftime('%Y', date) ORDER BY year"
+    ],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Identification: Primary key for transactions, needed for counting/distinguishing"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking: Foreign key to account table, essential for joining to account holders"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering & Grouping: Filter for year 2021 and group by month"
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Filtering: Filter for 'VYBER KARTOU' (credit card withdrawal)"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation: Calculate average transaction amount"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification: Primary key for dispositions"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking: Foreign key to account table, connects to transactions"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking: Foreign key to client table, identifies account holder"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering: Filter for 'OWNER' to identify account holders"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification & Linking: Primary key, essential bridge between trans and disp"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification: Primary key for clients, identifies account holder entity"
+          }
+        ]
+      },
+      "card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Identification: Primary key for cards"
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Linking: Foreign key to disp table, provides context about card issuance"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Potential Filtering: Could be relevant for card type filtering in related queries"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because the query filters by 'operation' column for credit card transactions, not by transaction type. The 'type' column is not needed for this specific query."
+      },
+      {
+        "table": "account",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because the query only requires filtering by transaction date (2021), not account creation date. Not needed for joins or calculations."
+      },
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because loan table is not relevant to credit card transactions by account holders. The query topic is credit card transactions, not loans."
+      },
+      {
+        "table": "loan",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because loan amounts are not relevant to credit card transaction amounts. Different financial product."
+      },
+      {
+        "table": "loan",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because loan dates are not relevant to credit card transaction dates in 2021."
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because order table is not relevant to credit card transactions by account holders. The query topic is credit card transactions, not payment orders."
+      },
+      {
+        "table": "order",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because order amounts are not relevant to credit card transaction amounts. Different transaction type."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Identification - Primary key for transactions"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering - For year 2021 filter and Grouping - For month extraction"
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Filtering - For 'VYBER KARTOU' (credit card) filter"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation - For average calculation"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification - Primary key for dispositions"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Foreign key to client table"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - For 'OWNER' filter to identify account holders"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification - Primary key and Linking - Bridge between trans and disp"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification - Primary key for account holder entity"
+          }
+        ]
+      },
+      "card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Identification - Primary key for cards"
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Linking - Foreign key to disposition table"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Potentially relevant for credit card type context"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because the query specifically filters by 'operation' column for credit card transactions ('VYBER KARTOU'), not by transaction type. The 'type' column might represent debit/credit but isn't needed for this query."
+      },
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because loan table is not relevant to credit card transactions by account holders. The query is about credit card transactions, not loans."
+      },
+      {
+        "table": "loan",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because loan amounts are not relevant to credit card transaction amounts. Different financial products."
+      },
+      {
+        "table": "loan",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because loan dates are not relevant to credit card transaction dates in 2021."
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because order table is not relevant to credit card transactions by account holders. The query is specifically about credit card transactions."
+      },
+      {
+        "table": "order",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because order amounts are not relevant to credit card transaction amounts. Different transaction types."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing financial transactions.\n2. Filter transactions to only include those of type 'credit card'.\n3. Filter transactions to only those occurring within the year 2021.\n4. Link transactions to the entity representing customer accounts to ensure only account holder transactions are considered.\n5. Group the filtered transactions by the specific month in which they occurred.\n6. For each month, calculate the average monetary amount of the transactions.\n7. Return the list of monthly average amounts for the year 2021."
+}

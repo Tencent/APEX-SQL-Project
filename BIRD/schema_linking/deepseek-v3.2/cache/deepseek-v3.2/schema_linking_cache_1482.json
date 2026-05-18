@@ -1,0 +1,547 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the dataset containing consumption payment records, customer segment classifications (SME, LAM, KAM), payment currencies, and transaction years.\n2. Filter the records to include only those where the payment currency is EUR and the transaction year is either 2012 or 2013.\n3. Link or join the filtered payment records to the customer segment data to associate each transaction with its corresponding segment.\n4. Group the resulting records by segment and by transaction year (2012, 2013).\n5. For each segment-year group, calculate the aggregate sum of consumption paid in EUR.\n6. For each of the three segments (SME, LAM, KAM), compute the percentage increase in total consumption from 2012 to 2013 using the formula: ((Total_2013 - Total_2012) / Total_2012) * 100. Handle cases where Total_2012 is zero to avoid division errors.\n7. Compare the three calculated percentage increases to identify the segment with the highest (biggest) value and the segment with the lowest (smallest) value.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "debit_card_specializing.customers",
+      "debit_card_specializing.gasstations",
+      "debit_card_specializing.products",
+      "debit_card_specializing.sqlite_sequence",
+      "debit_card_specializing.transactions_1k",
+      "debit_card_specializing.yearmonth"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a debit card transaction database for a specialized service (likely fuel/petrol stations). It tracks customers, their segments (SME, LAM, KAM), gas stations, products purchased, individual transactions, and monthly consumption summaries. The core entities are customers (with segment and currency attributes), transactions (with date, amount, price, and foreign keys), and monthly consumption records. The schema supports analyzing spending patterns by customer segment over time.",
+    "query_specific_content_analysis": "The query asks to compare percentage increases in 'consumption paid in EUR' between 2012 and 2013 for three specific customer segments (SME, LAM, KAM). Key elements to map:\n1.  **Customer Segments (SME, LAM, KAM)**: Found in `debit_card_specializing.customers.Segment`.\n2.  **Payment Currency (EUR)**: Found in `debit_card_specializing.customers.Currency`. This is a customer-level attribute, implying all transactions for a customer with Currency='EUR' are paid in EUR.\n3.  **Years (2012, 2013)**: Found in `debit_card_specializing.yearmonth.Date` (format 'YYYYMM'). The first four characters represent the year. Also potentially in `debit_card_specializing.transactions_1k.Date` (format 'YYYY-MM-DD').\n4.  **Consumption Value**: The primary metric is 'consumption paid'. This could be derived from:\n    -   **Aggregated Transactions**: Sum of (`transactions_1k.Amount` * `transactions_1k.Price`) for EUR-paying customers.\n    -   **Pre-aggregated Consumption**: `yearmonth.Consumption` column, which is a monthly total for a customer.\n5.  **Entity Identification & Joining**:\n    -   `CustomerID` is the central key linking `customers`, `transactions_1k`, and `yearmonth`.\n    -   To filter by segment and currency, we must start from or join with the `customers` table.\n    -   To filter by year and sum consumption, we need either the `transactions_1k` table (for granular data) or the `yearmonth` table (for pre-aggregated data).\n6.  **Logical Paths**:\n    -   **Path A (Using `yearmonth`)**: Join `customers` and `yearmonth` on `CustomerID`. Filter `customers.Currency`='EUR', `customers.Segment` IN ('SME','LAM','KAM'), and `yearmonth.Date` LIKE '2012%' OR '2013%'. Group by Segment and Year (substring of Date), sum `Consumption`. Calculate yearly totals per segment, then percentage change.\n    -   **Path B (Using `transactions_1k`)**: Join `customers` and `transactions_1k` on `CustomerID`. Filter `customers.Currency`='EUR', `customers.Segment` IN ('SME','LAM','KAM'), and `transactions_1k.Date` BETWEEN '2012-01-01' AND '2013-12-31'. Group by Segment and Year (substring of Date), sum (`Amount` * `Price`). Calculate yearly totals and percentage change.\n7.  **All Potential Columns**:\n    -   **For Segment & Currency Filtering**: `customers.Segment`, `customers.Currency`.\n    -   **For Customer Identification & Joining**: `customers.CustomerID`, `transactions_1k.CustomerID`, `yearmonth.CustomerID`.\n    -   **For Year Filtering**: `yearmonth.Date`, `transactions_1k.Date`.\n    -   **For Consumption Value**: `yearmonth.Consumption`, `transactions_1k.Amount`, `transactions_1k.Price`.\n    -   **Other IDs (for safety/context)**: `transactions_1k.TransactionID`, `customers.CustomerID` variants in other tables.",
+    "table_functions": {
+      "debit_card_specializing.customers": "Acts as a **Filtering Table** and a **Source Table**. It contains the essential columns `Segment` and `Currency` to filter records for the three specific segments (SME, LAM, KAM) and for payments in EUR (`Currency`='EUR'). Its `CustomerID` is a **Join Key** to link to transaction or consumption data.",
+      "debit_card_specializing.yearmonth": "Acts as a **Target Table** and a **Filtering Table**. It is the primary source for the pre-aggregated `Consumption` metric needed for the calculation. Its `Date` column (text in 'YYYYMM' format) is used to filter for years 2012 and 2013. Its `CustomerID` is a **Join Key** to connect consumption data to customer segment and currency data in the `customers` table.",
+      "debit_card_specializing.transactions_1k": "Acts as a **Potential Target Table** and a **Filtering Table**. It could serve as an alternative source for calculating consumption paid, using the `Amount` and `Price` columns. Its `Date` column is used to filter for transactions in 2012 and 2013. Its `CustomerID` is a **Join Key** to the `customers` table. (Note: The `yearmonth` table's `Consumption` column is a more direct match for 'consumption paid', making this table a secondary option).",
+      "debit_card_specializing.gasstations": "**Not relevant** for this query. The topic is customer segment consumption, not gas station attributes.",
+      "debit_card_specializing.products": "**Not relevant** for this query. The topic is aggregate consumption by customer segment, not product-level details.",
+      "debit_card_specializing.sqlite_sequence": "**Not relevant**. This is a system table for SQLite internal sequence tracking."
+    }
+  },
+  "table_exploration": {
+    "debit_card_specializing.customers": {
+      "table_full_name": "debit_card_specializing.customers",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Segment",
+          "relevance_reason": "This column contains the three specific segments (SME, LAM, KAM) mentioned in the user question. It is essential for filtering and grouping consumption data by segment to calculate percentage increases for each segment.",
+          "observations": "Contains exactly the three values needed: SME, LAM, KAM. No NULL values found in exploration."
+        },
+        {
+          "column_name": "Currency",
+          "relevance_reason": "The user question specifically asks about 'consumption paid in EUR'. This column allows filtering transactions to only those in EUR currency, which is a critical filter condition for the analysis.",
+          "observations": "Contains 'EUR' as one of the currency values (along with CZK). No NULL values found in exploration."
+        },
+        {
+          "column_name": "CustomerID",
+          "relevance_reason": "This is a critical join key that will link the customers table to transaction/consumption data tables. The consumption data needed for 2012 and 2013 calculations will likely be in a separate transactions table that can be joined via CustomerID.",
+          "observations": "Unique identifier for customers, fully populated with no NULL values. Serves as a reliable foreign key for joining."
+        }
+      ],
+      "table_summary": "The customers table serves as both a Filtering Table and a Join Bridge. It provides the essential Segment and Currency filters needed to restrict the analysis to the three specific segments (SME, LAM, KAM) and EUR payments. Its CustomerID column enables joining to transaction/consumption tables where the actual consumption amounts for 2012 and 2013 would be stored. While this table doesn't contain the consumption amounts or dates directly, it provides the critical filtering dimensions and join key necessary to answer the question.",
+      "exploration_log": []
+    },
+    "debit_card_specializing.gasstations": {
+      "table_full_name": "debit_card_specializing.gasstations",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'gasstations' table contains metadata about gas stations including their unique identifiers, chain affiliations, country locations, and chain segment classifications. It describes gas station attributes but does not contain any customer transaction data, consumption metrics, or the specific customer segments (SME, LAM, KAM) mentioned in the query.",
+      "exploration_log": []
+    },
+    "debit_card_specializing.products": {
+      "table_full_name": "debit_card_specializing.products",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'products' table contains product information with ProductID and Description columns. Based on exploration evidence, the descriptions appear to be related to toll payments and road fees (e.g., 'Mýtný poplatek', 'L-Dálnicní známka 10denní'). This table does not contain any segment information (SME, LAM, KAM), consumption data, EUR currency amounts, or temporal data for 2012-2013 comparisons. It appears to be a reference table for product types rather than a transactional table that would support the required consumption analysis by customer segment over time.",
+      "exploration_log": []
+    },
+    "debit_card_specializing.sqlite_sequence": {
+      "table_full_name": "debit_card_specializing.sqlite_sequence",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The sqlite_sequence table is a SQLite system table that tracks auto-increment sequence values for other tables in the database. It contains only two columns: 'name' (table name) and 'seq' (last sequence value). This table has no business data related to consumption, segments (SME, LAM, KAM), EUR payments, or time periods (2012-2013). It serves purely as internal database metadata for managing auto-increment IDs.",
+      "exploration_log": []
+    },
+    "debit_card_specializing.transactions_1k": {
+      "table_full_name": "debit_card_specializing.transactions_1k",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Date",
+          "relevance_reason": "Required to filter transactions for years 2012 and 2013 as specified in the query. The Date column allows extraction of year information for temporal filtering.",
+          "observations": "Based on schema description, contains dates from August 2012 (2012-08-23 to 2012-08-26). Need exploration to confirm if 2013 data exists."
+        },
+        {
+          "column_name": "CustomerID",
+          "relevance_reason": "Critical join key to the customers table which likely contains segment information (SME, LAM, KAM). This enables grouping transactions by customer segment.",
+          "observations": "Schema indicates this is a unique customer identifier. Need exploration to verify non-NULL values and distribution."
+        },
+        {
+          "column_name": "Amount",
+          "relevance_reason": "Used with Price to calculate consumption paid (Amount * Price). This provides the quantitative basis for measuring consumption changes between years.",
+          "observations": "Schema describes as amount of money involved in transaction. Need exploration to verify data quality and relationship with Price."
+        },
+        {
+          "column_name": "Price",
+          "relevance_reason": "Used with Amount to calculate consumption paid (Amount * Price). Essential for computing the monetary value of consumption.",
+          "observations": "Schema describes as price per item. Need exploration to verify data quality and relationship with Amount."
+        },
+        {
+          "column_name": "TransactionID",
+          "relevance_reason": "Unique identifier for transactions, useful for counting distinct transactions and ensuring data integrity in aggregations.",
+          "observations": "Schema confirms this is a unique identifier for each transaction."
+        }
+      ],
+      "table_summary": "This table serves as a BRIDGE TABLE and CALCULATION SOURCE. It contains transaction-level data with CustomerID (join key to customers table for segment information), Date (for year filtering 2012-2013), and Amount/Price (for calculating consumption paid). While it doesn't directly contain segment information or EUR currency indicators, it provides the foundational transaction data needed to compute consumption changes by segment when joined with the customers table.",
+      "exploration_log": []
+    },
+    "debit_card_specializing.yearmonth": {
+      "table_full_name": "debit_card_specializing.yearmonth",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "CustomerID",
+          "relevance_reason": "This is a critical Join Key that connects consumption data to customer segment information. The query requires grouping consumption by segments (SME, LAM, KAM), which are likely stored in a customers table. CustomerID enables this join.",
+          "observations": "Based on schema description, CustomerID is a unique identifier for customers and is an INTEGER type. It serves as the foreign key to link to customer segment data."
+        },
+        {
+          "column_name": "Date",
+          "relevance_reason": "This column is essential for filtering data to the years 2012 and 2013 as required by the query. The 'YYYYMM' format allows extraction of year information using string functions like SUBSTR(Date, 1, 4).",
+          "observations": "The schema confirms Date values are in 'YYYYMM' format (e.g., '201205', '201302'), which directly supports year-based filtering for 2012 and 2013 comparisons."
+        },
+        {
+          "column_name": "Consumption",
+          "relevance_reason": "This is the primary metric for calculating percentage increases. The query requires comparing consumption values between 2012 and 2013 for each segment. Consumption contains the numerical values needed for aggregation (SUM) and percentage calculations.",
+          "observations": "Consumption is a REAL type column that records debit card user consumption amounts. It represents the core metric for the percentage increase calculation between years."
+        }
+      ],
+      "table_summary": "The yearmonth table is the primary source for consumption data organized by customer and time period. It contains the essential components needed for the query: CustomerID to link to customer segments, Date to filter for 2012-2013 comparison, and Consumption as the target metric for calculating percentage increases. This table serves as both a Target Table (providing the Consumption metric) and a Filtering Table (via Date column), and its CustomerID acts as a critical Join Key to connect to segment information in other tables.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "customers": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Linking: Foreign key to join with yearmonth table to connect segment/currency filters with consumption data."
+          },
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Filtering & Grouping: Required to filter for the three specific segments (SME, LAM, KAM) and to group consumption data by segment for percentage increase calculations."
+          },
+          {
+            "column_name": "Currency",
+            "relevance_reason": "Filtering: Required to filter for 'consumption paid in EUR' as specified in the query."
+          }
+        ]
+      },
+      "yearmonth": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Linking: Foreign key to join with customers table to apply segment and currency filters."
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Filtering: Required to filter for years 2012 and 2013 (first 4 characters represent year)."
+          },
+          {
+            "column_name": "Consumption",
+            "relevance_reason": "Aggregation: Primary metric for calculating consumption totals per segment per year, which are needed to compute percentage increases."
+          }
+        ]
+      },
+      "debit_card_specializing.customers": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Currency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.gasstations": {
+        "relevant_columns": [
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.transactions_1k": {
+        "relevant_columns": [
+          {
+            "column_name": "Date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.yearmonth": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Consumption",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "transactions_1k",
+        "column": "CustomerID",
+        "reject_reason": "Originally marked relevant, but rejected because the yearmonth table provides direct consumption data with both 2012 and 2013 years available, while transactions_1k only has 2012 data (based on exploration). The yearmonth table is sufficient and more appropriate for this analysis."
+      },
+      {
+        "table": "transactions_1k",
+        "column": "Date",
+        "reject_reason": "Originally marked relevant, but rejected because the yearmonth table provides direct consumption data with both 2012 and 2013 years available, while transactions_1k only has 2012 data (based on exploration). The yearmonth table is sufficient and more appropriate for this analysis."
+      },
+      {
+        "table": "transactions_1k",
+        "column": "Amount",
+        "reject_reason": "Originally marked relevant, but rejected because the yearmonth table provides direct consumption data with both 2012 and 2013 years available, while transactions_1k only has 2012 data (based on exploration). The yearmonth table is sufficient and more appropriate for this analysis."
+      },
+      {
+        "table": "transactions_1k",
+        "column": "Price",
+        "reject_reason": "Originally marked relevant, but rejected because the yearmonth table provides direct consumption data with both 2012 and 2013 years available, while transactions_1k only has 2012 data (based on exploration). The yearmonth table is sufficient and more appropriate for this analysis."
+      },
+      {
+        "table": "transactions_1k",
+        "column": "TransactionID",
+        "reject_reason": "Originally marked relevant, but rejected because the yearmonth table provides direct consumption data with both 2012 and 2013 years available, while transactions_1k only has 2012 data (based on exploration). The yearmonth table is sufficient and more appropriate for this analysis."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "customers": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Primary key for customer identification and join key to link with transactions_1k and yearmonth tables"
+          },
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Filtering - needed to identify SME, LAM, and KAM segments"
+          },
+          {
+            "column_name": "Currency",
+            "relevance_reason": "Filtering - needed to filter for EUR payments only"
+          }
+        ]
+      },
+      "yearmonth": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Foreign key to join with customers table"
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Filtering - needed to extract years 2012 and 2013 (first 4 characters)"
+          },
+          {
+            "column_name": "Consumption",
+            "relevance_reason": "Aggregation - primary metric for consumption paid in EUR"
+          }
+        ]
+      },
+      "transactions_1k": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Foreign key to join with customers table (alternative path)"
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Filtering - needed to filter transactions for 2012 and 2013 (alternative path)"
+          },
+          {
+            "column_name": "Amount",
+            "relevance_reason": "Aggregation - needed with Price to calculate consumption (alternative path)"
+          },
+          {
+            "column_name": "Price",
+            "relevance_reason": "Aggregation - needed with Amount to calculate consumption (alternative path)"
+          },
+          {
+            "column_name": "TransactionID",
+            "relevance_reason": "Identification - unique transaction identifier, useful for counting distinct transactions"
+          }
+        ]
+      },
+      "debit_card_specializing.customers": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Currency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.gasstations": {
+        "relevant_columns": [
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.transactions_1k": {
+        "relevant_columns": [
+          {
+            "column_name": "TransactionID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Price",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.yearmonth": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Consumption",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "gasstations",
+        "column": "Segment",
+        "reject_reason": "Originally marked relevant, but this is gas station segment, not customer segment. The query specifically asks about customer segments (SME, LAM, KAM) which are only in customers.Segment"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "customers": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Primary key for joining with transactions_1k and yearmonth tables"
+          },
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Filtering - needed to identify SME, LAM, KAM segments"
+          },
+          {
+            "column_name": "Currency",
+            "relevance_reason": "Filtering - needed to identify EUR-paying customers"
+          }
+        ]
+      },
+      "yearmonth": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Foreign key for joining with customers table"
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Filtering - needed to extract years 2012 and 2013 (first 4 characters)"
+          },
+          {
+            "column_name": "Consumption",
+            "relevance_reason": "Aggregation - primary metric for consumption paid in EUR"
+          }
+        ]
+      },
+      "transactions_1k": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Foreign key for joining with customers table (alternative path)"
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Filtering - needed to extract years 2012 and 2013 (alternative path)"
+          },
+          {
+            "column_name": "Amount",
+            "relevance_reason": "Aggregation - needed with Price to calculate consumption (alternative path)"
+          },
+          {
+            "column_name": "Price",
+            "relevance_reason": "Aggregation - needed with Amount to calculate consumption (alternative path)"
+          },
+          {
+            "column_name": "TransactionID",
+            "relevance_reason": "Identification - unique identifier for transactions"
+          }
+        ]
+      },
+      "debit_card_specializing.customers": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Currency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.gasstations": {
+        "relevant_columns": [
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.transactions_1k": {
+        "relevant_columns": [
+          {
+            "column_name": "TransactionID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Price",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.yearmonth": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Consumption",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "gasstations",
+        "column": "Segment",
+        "reject_reason": "Originally marked relevant, but rejected because this is gas station segment, not customer segment. The query specifically asks about customer segments (SME, LAM, KAM), which are only in customers.Segment."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the dataset containing consumption payment records, customer segment classifications (SME, LAM, KAM), payment currencies, and transaction years.\n2. Filter the records to include only those where the payment currency is EUR and the transaction year is either 2012 or 2013.\n3. Link or join the filtered payment records to the customer segment data to associate each transaction with its corresponding segment.\n4. Group the resulting records by segment and by transaction year (2012, 2013).\n5. For each segment-year group, calculate the aggregate sum of consumption paid in EUR.\n6. For each of the three segments (SME, LAM, KAM), compute the percentage increase in total consumption from 2012 to 2013 using the formula: ((Total_2013 - Total_2012) / Total_2012) * 100. Handle cases where Total_2012 is zero to avoid division errors.\n7. Compare the three calculated percentage increases to identify the segment with the highest (biggest) value and the segment with the lowest (smallest) value."
+}

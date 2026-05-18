@@ -1,0 +1,583 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing clients.\n2. Filter the client entity to include only those with a male gender attribute.\n3. Identify the entity representing client requests or preferences.\n4. Filter the request entity to include only those related to weekly statement issuance.\n5. Link the filtered client entity to the filtered request entity based on a common client identifier.\n6. Count the total number of distinct male clients from the filtered client entity.\n7. Count the number of distinct male clients who have a linked weekly statement request from the result of step 5.\n8. Calculate the percentage by dividing the count from step 7 by the count from step 6 and multiplying by 100.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking database schema. It models clients, their accounts, associated dispositions (ownership/usage rights), account features (like statement frequency), and various financial activities (transactions, loans, orders, cards). The core entities are `client` (individuals), `account` (bank accounts), and `disp` (disposition/relationship linking clients to accounts). Other tables (`loan`, `order`, `trans`, `card`) track specific financial products and events, while `district` stores geographic/demographic data about branch locations.",
+    "query_specific_content_analysis": "The query asks: 'What percentage of male clients request for weekly statements to be issued?'\n\n**Logical Mapping to Schema:**\n1.  **Entity 'clients'**: Found in the `financial.client` table. The `client_id` column uniquely identifies a client.\n2.  **Filter 'male'**: The `gender` column in `financial.client` is the filter. The hint indicates 'M' is the value.\n3.  **Entity 'requests/preferences for weekly statement issuance'**: This is not a separate 'request' entity. The hint ('POPLATEK TYDNE stands for weekly issuance') and schema analysis show that the `frequency` column in the `financial.account` table defines the statement issuance frequency for an account. Therefore, a client's 'request' is inferred by the frequency setting on an account they are associated with.\n4.  **Filter 'weekly statement issuance'**: The `frequency` column in `financial.account` is the filter. The value is 'POPLATEK TYDNE'.\n5.  **Linking Clients to Accounts/Preferences**: Clients are linked to accounts via the `financial.disp` (disposition) table. It contains both `client_id` and `account_id`. A client may have multiple dispositions (e.g., be an OWNER of one account, a USER of another).\n6.  **Counting Logic**:\n    *   **Step 6 (Total Male Clients)**: Count distinct `client_id` from `financial.client` where `gender = 'M'`.\n    *   **Step 7 (Male Clients with Weekly Statement Request)**: Count distinct `client_id` from a join of `financial.client` (filtered for 'M'), `financial.disp` (to link), and `financial.account` (filtered for `frequency = 'POPLATEK TYDNE'`).\n    *   **Step 8 (Percentage)**: (Step 7 / Step 6) * 100.\n\n**Identified Relevant Columns:**\n*   From `financial.client`: `client_id` (entity ID), `gender` (filter).\n*   From `financial.account`: `account_id` (entity ID/link), `frequency` (filter/target).\n*   From `financial.disp`: `disp_id` (table's primary key), `client_id` (foreign key to client), `account_id` (foreign key to account), `type` (could be relevant if we need to distinguish OWNER vs USER for the 'request', but the query does not specify).\n*   **Note on Other Tables**: Tables like `loan`, `order`, `trans`, `card`, and `district` are not relevant to the topic of client demographics and account statement frequency preferences.",
+    "table_functions": {
+      "financial.client": "Acts as both a **Target Table** and a **Filtering Table**. It contains the primary entity (`client_id`) to be counted and the attribute (`gender`) to filter the population to 'male' clients.",
+      "financial.account": "Acts as both a **Target Table** and a **Filtering Table**. It contains the semantic data (`frequency`) that defines the 'weekly statement request', which is the core condition for the numerator of the percentage calculation.",
+      "financial.disp": "Acts as a **Bridge Table**. It contains no semantic data directly relevant to 'gender' or 'statement frequency', but it is **critically required** to connect the `financial.client` table (via `client_id`) to the `financial.account` table (via `account_id`). This link is necessary to determine which clients are associated with accounts that have the weekly issuance setting."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Primary key for identifying unique accounts/clients. Needed to count distinct clients who requested weekly statements and join with client table to get gender information.",
+          "observations": "Based on schema description, this is the primary identifier for accounts. Will be essential for joining with client table to determine gender."
+        },
+        {
+          "column_name": "frequency",
+          "relevance_reason": "Contains the statement issuance frequency including 'POPLATEK TYDNE' which represents weekly statements. This is the core filter condition for the query.",
+          "observations": "According to hint, 'POPLATEK TYDNE' stands for weekly issuance. This column directly provides the filter condition for 'clients who requested weekly statements'."
+        }
+      ],
+      "table_summary": "The 'account' table contains account information including statement frequency preferences. It serves as both a filtering table (via 'frequency' column to identify weekly statement requests) and a bridge table (via 'account_id' to join with client table for gender information). While it doesn't contain gender data directly, it provides the essential filtering condition and join key needed to answer the query about percentage of male clients requesting weekly statements.",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "This is a foreign key that can link to the disposition table, which in turn links to client information. The query requires identifying male clients, which requires accessing client gender data through disposition and client tables.",
+          "observations": "No exploration data available, but based on schema, this column exists and is likely populated since it's a foreign key."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "The query asks about clients who request weekly statements. While the hint mentions 'POPLATEK TYDNE' (weekly issuance), this column might contain information about statement frequency or card features that could relate to statement issuance preferences.",
+          "observations": "No exploration data available, but schema indicates it contains values like 'junior', 'classic', 'gold' - these appear to be credit card types rather than statement frequency settings."
+        },
+        {
+          "column_name": "issued",
+          "relevance_reason": "The query mentions 'weekly statements to be issued'. This column tracks when cards were issued, which might be related to statement issuance patterns or could potentially indicate statement issuance dates.",
+          "observations": "No exploration data available, but schema indicates it contains dates in YYMMDD format."
+        }
+      ],
+      "table_summary": "The 'card' table contains information about credit cards issued to clients. While it doesn't directly contain client gender or statement frequency data, it serves as a critical bridge table through the 'disp_id' foreign key that can link to disposition and client tables where gender information is stored. The table may also contain indirect indicators of statement preferences through card type or issuance date columns.",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "Primary entity identifier needed to count distinct clients and join with other tables that contain statement issuance preferences",
+          "observations": "Unique identifier for each client; essential for counting distinct clients who requested weekly statements"
+        },
+        {
+          "column_name": "gender",
+          "relevance_reason": "Filtering attribute needed to identify male clients (gender = 'M') as specified in the query",
+          "observations": "Contains values 'M' and 'F' for filtering male clients; critical for calculating percentage of male clients"
+        }
+      ],
+      "table_summary": "The 'client' table serves as both a filtering table (providing gender attribute to identify male clients) and a bridge table (providing client_id to join with other tables that contain statement issuance preferences). While it doesn't directly contain statement issuance data, it provides the essential client identification and gender filtering needed to answer the query when joined with tables containing 'POPLATEK TYDNE' (weekly issuance) information.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "Foreign key to link with the client table to access gender information (male/female). This is essential for identifying male clients.",
+          "observations": "Based on the schema description, this column contains client IDs that connect to the client table. No exploration data available to confirm data quality."
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Foreign key to link with the account table to access statement frequency settings. This is essential for identifying accounts with weekly statement issuance ('POPLATEK TYDNE').",
+          "observations": "Based on the schema description, this column contains account IDs that connect to the account table. No exploration data available to confirm data quality."
+        },
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "Primary key that uniquely identifies each disposition record. May be needed for counting distinct client-account relationships.",
+          "observations": "Based on the schema description, this is the primary key of the table. No exploration data available to confirm uniqueness."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Disposition type (OWNER, USER, DISPONENT) that defines the relationship between client and account. May be relevant if certain disposition types affect statement preferences.",
+          "observations": "Based on the schema description, contains values 'OWNER', 'USER', and 'DISPONENT'. No exploration data available to confirm distribution."
+        }
+      ],
+      "table_summary": "The disp table is a bridge table that connects clients to their accounts through disposition relationships. While it contains no direct gender or statement frequency data, it provides the critical foreign keys (client_id and account_id) needed to join the client table (for gender) with the account table (for statement frequency settings). This table is essential for answering the query about what percentage of male clients request weekly statements.",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'district' table contains geographic and demographic information about districts (population, salary, crime rates, etc.). It does not contain any client data, gender information, or statement preference data required to answer the question about male clients requesting weekly statements.",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is a foreign key that can link to a client or account table which likely contains gender and statement request information. The query requires identifying male clients and their statement preferences, which would be in a client/account table, not the loan table. This column serves as the bridge to connect loan data with client demographic data.",
+          "observations": "Based on schema analysis, account_id is an integer column that identifies accounts. It is likely populated and can be used for joining with other tables."
+        }
+      ],
+      "table_summary": "The 'loan' table contains information about individual loans (amount, duration, payments, status) but does NOT contain client gender or statement request data. However, it contains 'account_id' which can serve as a bridge to join with client/account tables that would contain the necessary gender and statement preference information. This table is relevant only as a potential linking table, not as a direct source of answer data.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "k_symbol",
+          "relevance_reason": "This column contains payment characterization values, including 'POPLATEK TYDNE' which represents weekly statement issuance according to the hint. This is essential for identifying clients who requested weekly statements.",
+          "observations": "Based on the schema description, k_symbol contains values like 'POJISTNE' (insurance), 'SIPO' (household), 'LEASING' (leasing), 'UVER' (loan payment). The hint indicates 'POPLATEK TYDNE' stands for weekly issuance, which should be present in this column."
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This column identifies the client/account making the order. It serves as a foreign key that can link to other tables containing client demographic information like gender. This is critical for counting distinct clients who requested weekly statements.",
+          "observations": "The column is described as representing the id number of account. It's an INTEGER type and likely serves as a foreign key to a clients or accounts table."
+        },
+        {
+          "column_name": "order_id",
+          "relevance_reason": "This is the primary key that uniquely identifies each order. While not directly used in the percentage calculation, it helps ensure accurate counting and may be needed for certain join operations or to understand order patterns.",
+          "observations": "The column is described as identifying the unique order. It's an INTEGER type and serves as the table's primary key."
+        }
+      ],
+      "table_summary": "The 'order' table contains transaction records including payment types (k_symbol) and account identifiers (account_id). While it doesn't directly contain gender information, it provides the essential data to identify which clients requested weekly statements (via k_symbol = 'POPLATEK TYDNE') and contains the account_id foreign key needed to join with client demographic tables that would contain gender information. This table serves as a critical bridge between client requests (weekly statements) and client demographics (gender).",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "k_symbol",
+          "relevance_reason": "Contains transaction characterization including 'POPLATEK TYDNE' which stands for weekly statement issuance according to the hint. This is the primary filter needed to identify clients who requested weekly statements.",
+          "observations": "Based on column description, contains values like 'POJISTNE', 'SLUZBY', 'UROK', 'SANKC. UROK', 'SIPO', 'DUCHOD', 'UVER', and 'POPLATEK TYDNE' (weekly issuance)."
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Foreign key that links to client/account information. Essential for identifying which clients requested weekly statements and for joining with other tables to get client gender information.",
+          "observations": "Unique identifier for accounts associated with transactions. Critical for counting distinct clients."
+        },
+        {
+          "column_name": "trans_id",
+          "relevance_reason": "Primary key for identifying unique transactions. Useful for counting distinct transactions if needed, though the query focuses on clients.",
+          "observations": "Unique identifier for each transaction in the table."
+        },
+        {
+          "column_name": "operation",
+          "relevance_reason": "Describes the mode of transaction. Could potentially help distinguish between different types of statement requests or verify that 'POPLATEK TYDNE' transactions represent client requests.",
+          "observations": "Contains values like 'VYBER KARTOU', 'VKLAD', 'PREVOD Z UCTU', 'VYBER', 'PREVOD NA UCET'."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Indicates whether transaction is credit ('PRIJEM') or withdrawal ('VYDAJ'). May help understand the nature of weekly statement transactions.",
+          "observations": "Contains values 'PRIJEM' (credit) and 'VYDAJ' (withdrawal)."
+        }
+      ],
+      "table_summary": "The 'trans' table contains financial transaction records with a 'k_symbol' column that includes 'POPLATEK TYDNE' for weekly statement issuance. It provides the 'account_id' needed to identify which clients requested weekly statements, but lacks gender information, requiring joining with another table that contains client demographics to answer the full query about male clients.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification - Primary key for counting distinct clients"
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Filtering - Required to identify male clients (gender = 'M')"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification/Linking - Primary key for accounts and foreign key to join with disp table"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Filtering - Contains 'POPLATEK TYDNE' which represents weekly statement issuance"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification - Primary key for disposition records"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Foreign key to client table for gender information"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table for frequency information"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - May be relevant if certain disposition types (OWNER vs USER) affect statement preferences"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "card",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant as bridge table, but card table is unnecessary for answering the query. The direct path from client→disp→account provides all needed information without involving credit card data."
+      },
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant for potential statement frequency information, but schema confirms this is credit card type ('junior', 'classic', 'gold'), not statement frequency. The frequency column in account table is the correct source."
+      },
+      {
+        "table": "card",
+        "column": "issued",
+        "reject_reason": "Originally marked relevant for potential statement issuance dates, but this is credit card issuance date, not statement issuance frequency. The frequency column in account table provides the needed information."
+      },
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant as bridge table, but loan table is unnecessary for answering the query. The direct path from client→disp→account provides all needed information without involving loan data."
+      },
+      {
+        "table": "order",
+        "column": "k_symbol",
+        "reject_reason": "Originally marked relevant for containing 'POPLATEK TYDNE', but semantic analysis reveals this is incorrect. The order table's k_symbol contains payment types (insurance, household, leasing, loan), not statement frequencies. The frequency column in account table is the correct source for weekly statement issuance."
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant as bridge table, but order table is unnecessary since the account table already contains the frequency information directly."
+      },
+      {
+        "table": "order",
+        "column": "order_id",
+        "reject_reason": "Originally marked relevant for identification, but order table is not needed for the query."
+      },
+      {
+        "table": "trans",
+        "column": "k_symbol",
+        "reject_reason": "Originally marked relevant for containing 'POPLATEK TYDNE', but semantic analysis reveals this is incorrect. The trans table's k_symbol contains transaction characterizations (insurance, services, interest, etc.), not statement frequencies. The frequency column in account table is the correct source."
+      },
+      {
+        "table": "trans",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant as bridge table, but trans table is unnecessary since the account table already contains the frequency information directly."
+      },
+      {
+        "table": "trans",
+        "column": "trans_id",
+        "reject_reason": "Originally marked relevant for identification, but trans table is not needed for the query."
+      },
+      {
+        "table": "trans",
+        "column": "operation",
+        "reject_reason": "Originally marked relevant for potentially distinguishing statement requests, but trans table is not needed for the query."
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant for understanding transaction nature, but trans table is not needed for the query."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification - Primary key for counting distinct clients"
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Filtering - Required to filter for male clients (gender = 'M')"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification/Linking - Primary key for joining with disp table"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Filtering - Required to filter for weekly statement issuance (frequency = 'POPLATEK TYDNE')"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification - Primary key of the bridge table"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Foreign key to client table"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Potential Filtering - Might be needed to distinguish account ownership (OWNER vs USER) for statement requests"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "card",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant, but card table is not needed for client-account relationship. The disp table already provides the client-account link."
+      },
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but card type is unrelated to client gender or statement frequency preferences."
+      },
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but loan data is not required for calculating percentage of clients with weekly statement preferences."
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but order data is not required for calculating percentage of clients with weekly statement preferences."
+      },
+      {
+        "table": "trans",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but transaction data is not required for calculating percentage of clients with weekly statement preferences."
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but transaction type is unrelated to client gender or statement frequency preferences."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing clients.\n2. Filter the client entity to include only those with a male gender attribute.\n3. Identify the entity representing client requests or preferences.\n4. Filter the request entity to include only those related to weekly statement issuance.\n5. Link the filtered client entity to the filtered request entity based on a common client identifier.\n6. Count the total number of distinct male clients from the filtered client entity.\n7. Count the number of distinct male clients who have a linked weekly statement request from the result of step 5.\n8. Calculate the percentage by dividing the count from step 7 by the count from step 6 and multiplying by 100."
+}

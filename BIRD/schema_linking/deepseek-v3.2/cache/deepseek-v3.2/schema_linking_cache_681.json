@@ -1,0 +1,633 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity containing user display names (e.g., a \"Users\" table).\n2. Identify the entity containing post view counts and creation dates (e.g., a \"Posts\" table).\n3. Filter the post entity to include only records where the creation year is 2011 and the view count is greater than 20000.\n4. Link the filtered post entity to the user entity via the appropriate relationship (e.g., a foreign key like `user_id` or `owner_id` that connects each post to its creator).\n5. From the linked result, select the distinct display names of the users.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a community question-and-answer database (similar to Stack Overflow) named 'codebase_community'. It contains core entities: Users who create accounts, Posts (questions and answers) with view counts and creation dates, Comments on posts, Votes on posts, Badges awarded to users, Tags for categorizing posts, PostLinks for linking related posts, and PostHistory for tracking post revisions. The schema supports tracking user contributions, post popularity, and temporal activity.",
+    "query_specific_content_analysis": "The query asks to list user display names for users who created posts with over 20000 views in 2011. This requires:\n1. **Target Column**: The user's display name. This exists in two tables: `users.DisplayName` (primary source) and `posts.OwnerDisplayName` (denormalized copy).\n2. **Filtering Columns**: \n   - `posts.ViewCount` for the >20000 filter.\n   - `posts.CreationDate` (note: column name is 'CreaionDate' in schema, likely a typo for 'CreationDate') for extracting the year 2011.\n3. **Entity Identification & Linking**: \n   - To link a post to its owner user, we need the user identifier. This exists as `posts.OwnerUserId` (foreign key to `users.Id`).\n   - The user's unique identifier `users.Id` is also needed for the join.\n4. **Logical Steps**: \n   - Filter the `posts` table where `ViewCount > 20000` AND `YEAR(CreationDate) = 2011`.\n   - Join the filtered posts with `users` on `posts.OwnerUserId = users.Id`.\n   - Select the distinct `users.DisplayName` (or `posts.OwnerDisplayName` from the filtered set).\n5. **Potential Relevant Columns (for safety)**:\n   - All user identification columns: `users.Id`, `users.DisplayName`, `users.AccountId`.\n   - All post ownership and filtering columns: `posts.Id`, `posts.OwnerUserId`, `posts.OwnerDisplayName`, `posts.ViewCount`, `posts.CreationDate` (as 'CreaionDate'), `posts.LastEditorUserId`, `posts.LastEditorDisplayName` (though editor is not the owner).\n   - Foreign keys in other tables that could indirectly link users and posts (e.g., `comments.UserId`, `comments.PostId`, `votes.UserId`, `votes.PostId`, `badges.UserId`, `postHistory.UserId`, `postHistory.PostId`) are not directly needed but could be relevant if the query semantics were ambiguous (e.g., 'users whose posts...' could be interpreted as users who interacted with posts via comments/votes). However, the clear intent is the post owner.",
+    "table_functions": {
+      "codebase_community.users": "Acts as a **Target Table** containing the primary source of user display names (`DisplayName`). Also provides the user identifier (`Id`) for joining with posts.",
+      "codebase_community.posts": "Acts as both a **Filtering Table** (contains `ViewCount` and `CreationDate` for filtering) and a **Bridge Table** (contains `OwnerUserId` foreign key to link to the users table). It also contains a denormalized copy of the display name (`OwnerDisplayName`), which could be used as an alternative target column after filtering.",
+      "codebase_community.comments": "Not directly relevant for this query. Could be a bridge table connecting users and posts via `UserId` and `PostId`, but the query is about post ownership, not commenting activity.",
+      "codebase_community.votes": "Not directly relevant for this query. Could be a bridge table connecting users and posts via `UserId` and `PostId`, but the query is about post ownership, not voting activity.",
+      "codebase_community.badges": "Not directly relevant for this query. Contains `UserId` but links to user achievements, not to posts.",
+      "codebase_community.tags": "Not directly relevant for this query. Categorizes posts but does not contain user or view count information.",
+      "codebase_community.postLinks": "Not directly relevant for this query. Links related posts but does not contain user or view count information.",
+      "codebase_community.postHistory": "Not directly relevant for this query. Tracks post revisions and contains `UserId` and `PostId`, but the query is about the original post creation and view count, not revision history."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The badges table tracks user achievements (badges awarded to users) with columns for badge ID, user ID, badge name, and award date. While it contains UserId which could theoretically link to a users table, it lacks any connection to posts, view counts, or post creation dates. The query requires filtering posts by ViewCount > 20000 and CreationDate in 2011, then getting user display names - none of these elements exist in the badges table. The table's topic (user achievements) does not match the query's topic (post view statistics).",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "UserId",
+          "relevance_reason": "Foreign key to link to users table to identify post owners. The query asks for 'users' display names' - we need to identify which users created posts with high views. UserId connects comments to users who may have created posts.",
+          "observations": "Column contains integer user IDs, appears to be well-populated based on exploration queries showing non-null values and distinct users."
+        },
+        {
+          "column_name": "PostId",
+          "relevance_reason": "Foreign key to link to posts table where ViewCount is stored. The query requires filtering posts by ViewCount > 20000, so we need to connect to the posts table via PostId.",
+          "observations": "Column contains integer post IDs, appears to be well-populated with non-null values and distinct posts."
+        },
+        {
+          "column_name": "UserDisplayName",
+          "relevance_reason": "Potentially provides the display names requested in the query output. The query asks to 'list the users' display names' - this column contains display names.",
+          "observations": "Column contains text display names, appears to have non-null values and distinct names based on exploration queries."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "Could be used to filter comments or posts from 2011. The hint mentions YEAR(CreationDate) = 2011 for filtering posts by year.",
+          "observations": "Column contains datetime values, exploration shows data spanning multiple years including 2011 comments."
+        }
+      ],
+      "table_summary": "The comments table serves as a bridge table connecting users to posts via UserId and PostId. While it doesn't directly contain post view counts (ViewCount), it provides the necessary foreign keys to join with both users and posts tables. The UserDisplayName column may provide the requested output data, but we would need to verify if comment authors are the same as post authors (which requires joining through posts table). This table is relevant as a potential bridge in the query logic: find posts with ViewCount > 20000 from 2011 → identify post owners → get their display names.",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postHistory table tracks revision history of posts, not original posts. It contains UserId and UserDisplayName columns that could provide user information, and PostId that could serve as a foreign key to join with a posts table. However, it lacks the critical ViewCount column needed to filter posts with >20000 views, and the CreationDate refers to revision dates, not original post creation dates. While it contains some potentially useful columns for joining or filtering, it cannot answer the query directly and would need to be joined with a posts table containing ViewCount and original CreationDate information.",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postLinks table tracks relationships between posts (duplicates, references, etc.) but contains no user information, view counts, or post content data. It only has post relationship metadata with creation dates, post IDs, and link types.",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "ViewCount",
+          "relevance_reason": "Direct filter column for identifying posts with 'over 20000 views' as specified in the user question. This column contains the view count metric needed to apply the >20000 filter.",
+          "observations": "Column exists and contains integer values representing post view counts. The exploration queries would need to verify data quality and distribution."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "Filter column for identifying posts from '2011' as specified in the user question. The YEAR() function can extract the year from this datetime column to apply the year filter.",
+          "observations": "Column exists as DATETIME type. The exploration queries would need to verify that 2011 data exists and check for NULL values."
+        },
+        {
+          "column_name": "OwnerDisplayName",
+          "relevance_reason": "Target column for the answer - contains the 'users' display names' requested in the user question. This is the direct output column for the final result.",
+          "observations": "Column exists as TEXT type containing display names. The exploration queries would need to verify completeness and check for potential duplicates or NULL values."
+        },
+        {
+          "column_name": "OwnerUserId",
+          "relevance_reason": "Foreign key that could serve as a bridge to a users table if needed for additional user information or deduplication. Important for entity identification and potential joins.",
+          "observations": "Column exists as INTEGER type. The exploration queries would need to verify population and relationship with OwnerDisplayName."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for identifying distinct posts. Important for counting distinct posts and ensuring accurate filtering.",
+          "observations": "Column exists as INTEGER type serving as post identifier."
+        },
+        {
+          "column_name": "PostTypeId",
+          "relevance_reason": "May be relevant for understanding post types (questions vs answers) that could affect view counts, though not explicitly required by the query.",
+          "observations": "Column exists as INTEGER type. Could help filter specific post types if needed."
+        }
+      ],
+      "table_summary": "The 'posts' table is highly relevant as it contains all necessary components to answer the query directly: 1) Filter criteria columns (ViewCount for >20000 views, CreationDate for 2011 year), 2) Target output column (OwnerDisplayName for users' display names), and 3) Supporting columns for entity identification and potential joins (OwnerUserId, Id). The table can serve as both a filtering source and answer source without requiring joins to other tables, though OwnerUserId provides bridge capability if additional user information is needed.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'tags' table contains metadata about content tags (e.g., 'anosim', 'wishart', 'data-generating-process') including tag names, usage counts, and references to excerpt/wiki posts. It categorizes posts by topic but does not contain any user information, view counts, or post creation dates needed to answer the query about users with high-view posts in 2011.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for joining with posts table to identify which users created posts with over 20000 views in 2011. This is the bridge/linking column essential for connecting users to their posts.",
+          "observations": "Based on schema, this is the user identifier column. Exploration would verify it's populated and unique for proper joining."
+        },
+        {
+          "column_name": "DisplayName",
+          "relevance_reason": "Directly provides the answer data requested in the query - 'users' display names'. This is the target output column.",
+          "observations": "Based on schema, this contains user display names. Exploration would check data quality and uniqueness."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "Could potentially help filter users who were active in 2011, though the main 2011 filter applies to posts' CreationDate. May provide additional context about user activity timing.",
+          "observations": "Based on schema, contains datetime when user account was created. Exploration would show date ranges including 2011 users."
+        },
+        {
+          "column_name": "AccountId",
+          "relevance_reason": "Alternative identifier that might be used for joining with other tables or for user identification. Keep for safety as it could serve as an alternative join key.",
+          "observations": "Based on schema, represents unique account id. Exploration would verify relationship to Id column."
+        }
+      ],
+      "table_summary": "This is the primary users table containing user profiles with DisplayName as the requested output and Id as the essential join key to connect to posts data. It serves as both the target table (providing display names) and a bridge table (providing user IDs for joining with posts to apply the 2011 view count filter).",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "UserId",
+          "relevance_reason": "This column contains user identifiers that can be used to join with a users table to get display names. The query requires listing users' display names, so UserId is essential for connecting votes data to user information.",
+          "observations": "UserId appears to be well-populated based on exploration queries showing high completeness percentages. It serves as a foreign key to link to user information."
+        },
+        {
+          "column_name": "PostId",
+          "relevance_reason": "This column contains post identifiers that can be used to join with a posts table to access view count information. The query filters posts by view count (>20000), so PostId is essential for connecting votes data to post information.",
+          "observations": "PostId appears to be well-populated based on exploration queries showing high completeness percentages. It serves as a foreign key to link to post information."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "The query specifies 'in 2011', which requires filtering by year. While the hint mentions YEAR(CreationDate) = 2011 for posts, the votes table's CreationDate could help identify voting activity in 2011, potentially correlating with popular posts from that year.",
+          "observations": "The table contains data from 2011 based on exploration queries, making it temporally relevant to the query timeframe."
+        }
+      ],
+      "table_summary": "The votes table serves as a critical bridge table connecting users and posts. While it doesn't directly contain view counts or display names, it provides the essential foreign keys (UserId and PostId) needed to join with users and posts tables. This enables the logical flow: identify posts with >20000 views in 2011 → find which users created those posts → get their display names. The table's temporal data (CreationDate) also aligns with the 2011 timeframe specified in the query.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification & Linking: Primary key for joining with posts to identify which users created the posts."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct Result: Explicitly requested output column - users' display names."
+          },
+          {
+            "column_name": "AccountId",
+            "relevance_reason": "Identification: Alternative identifier for user; keep for safety as it could serve as an alternative join key."
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification: Primary key for identifying distinct posts."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Linking: Foreign key to users table to identify the post owner."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Direct Result: Alternative source for the requested display names; could be used directly after filtering."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Filtering: Required for condition >20000 views."
+          },
+          {
+            "column_name": "CreaionDate",
+            "relevance_reason": "Filtering: Required for 2011 filter. Can use LIKE '2011-%' or date range comparison."
+          },
+          {
+            "column_name": "PostTypeId",
+            "relevance_reason": "Filtering: May be relevant for understanding post types (questions vs answers) that could affect view counts; keep for safety."
+          },
+          {
+            "column_name": "LastEditorUserId",
+            "relevance_reason": "Linking: Could be relevant if query semantics were ambiguous about 'users whose posts' (e.g., editors vs owners); keep for safety."
+          },
+          {
+            "column_name": "LastEditorDisplayName",
+            "relevance_reason": "Direct Result: Could be relevant if query semantics were ambiguous; keep for safety."
+          }
+        ]
+      },
+      "comments": {
+        "relevant_columns": [
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Linking: Foreign key to users table; could be relevant if query semantics were ambiguous (e.g., users who commented on high-view posts)."
+          },
+          {
+            "column_name": "UserDisplayName",
+            "relevance_reason": "Direct Result: Could provide display names if query semantics were ambiguous; keep for safety."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Linking: Foreign key to posts table; needed to connect comments to posts for filtering by ViewCount."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Filtering: Could be used to filter comments or posts from 2011; keep for safety."
+          }
+        ]
+      },
+      "votes": {
+        "relevant_columns": [
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Linking: Foreign key to users table; could be relevant if query semantics were ambiguous (e.g., users who voted on high-view posts)."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Linking: Foreign key to posts table; needed to connect votes to posts for filtering by ViewCount."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Filtering: Could help identify voting activity in 2011; keep for safety."
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreaionDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "LastEditorUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "LastEditorDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AccountId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification: Primary key for users, needed to join with posts via OwnerUserId"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct Result: Explicitly requested output column"
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification: Primary key for posts, useful for debugging/verification"
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Linking: Foreign key to users.Id, essential for joining posts to their owners"
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Direct Result: Alternative source for display name after filtering (denormalized copy)"
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Filtering: Required for >20000 condition"
+          },
+          {
+            "column_name": "CreaionDate",
+            "relevance_reason": "Filtering: Required for year = 2011 condition (use strftime('%Y', CreaionDate) = '2011')"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreaionDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "users",
+        "column": "AccountId",
+        "reject_reason": "Originally marked relevant as user identification, but not needed for joining with posts or for display name output. OwnerUserId in posts links to users.Id, not AccountId."
+      },
+      {
+        "table": "users",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant as user attribute, but not involved in filtering, joining, or output for this query."
+      },
+      {
+        "table": "posts",
+        "column": "LastEditorDisplayName",
+        "reject_reason": "Originally marked relevant as display name source, but query asks for post owners, not last editors. OwnerDisplayName is the correct denormalized column."
+      },
+      {
+        "table": "posts",
+        "column": "LastEditorUserId",
+        "reject_reason": "Originally marked relevant as user identifier, but links to editor, not owner. OwnerUserId is the correct foreign key for post owners."
+      },
+      {
+        "table": "posts",
+        "column": "PostTypeId",
+        "reject_reason": "Originally marked relevant as post attribute, but not involved in filtering, joining, or output for this query."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity containing user display names (e.g., a \"Users\" table).\n2. Identify the entity containing post view counts and creation dates (e.g., a \"Posts\" table).\n3. Filter the post entity to include only records where the creation year is 2011 and the view count is greater than 20000.\n4. Link the filtered post entity to the user entity via the appropriate relationship (e.g., a foreign key like `user_id` or `owner_id` that connects each post to its creator).\n5. From the linked result, select the distinct display names of the users."
+}

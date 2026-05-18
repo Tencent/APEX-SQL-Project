@@ -1,0 +1,728 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing customers.\n2. Filter customers where the issuance frequency attribute equals 'weekly'.\n3. Filter the resulting set further where the customer type (or occupation/role) attribute equals 'Owner'.\n4. Count the number of customers in the final filtered set.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking database system with core entities: clients (customers), accounts, dispositions (linking clients to accounts with ownership types), cards, loans, transactions, and orders. Geographic information is stored in the district table. The key relationship chain is: client → disposition → account. The disposition table defines whether a client is an OWNER or USER of an account.",
+    "query_specific_content_analysis": "The query asks: 'How many customers who choose statement of weekly issuance are Owner?'\n\n1. **Entity (Customers)**: The entity 'customers' maps to `client`. However, to link a client to an account and their role (Owner), we must go through the `disp` (disposition) table. The `client_id` uniquely identifies a customer.\n\n2. **Filter 1 (Weekly Issuance)**: The hint states 'POPLATEK TYDNE' stands for weekly issuance. This value appears in the `frequency` column of the `account` table. Therefore, we need to filter accounts where `account.frequency = 'POPLATEK TYDNE'`.\n\n3. **Filter 2 (Owner)**: The `type` column in the `disp` table specifies the client's relationship to an account. The value 'OWNER' (from schema description) is the filter condition: `disp.type = 'OWNER'`.\n\n4. **Counting**: We need to count distinct customers (clients) who satisfy both filters. This requires joining `client`, `disp`, and `account` tables.\n\n**Key Columns for Logic:**\n- **Entity Identification & Counting**: `client.client_id` (primary key), `disp.client_id` (foreign key). We must count distinct `client_id`s.\n- **Weekly Filter**: `account.frequency` (with value 'POPLATEK TYDNE').\n- **Owner Filter**: `disp.type` (with value 'OWNER').\n- **Join Keys**: `disp.account_id` links to `account.account_id`; `disp.client_id` links to `client.client_id`.\n\n**Potential Relevant Columns (Following Rule 4):**\n- From `client`: `client_id` (for counting), `gender`, `birth_date`, `district_id` (all could be attributes of the customer entity; keep for safety).\n- From `disp`: `disp_id` (primary key), `client_id`, `account_id`, `type` (all are directly involved in linking or filtering).\n- From `account`: `account_id` (join key), `frequency` (filter), `district_id`, `date` (could be other account attributes; keep for safety).\n- Other tables (`card`, `loan`, `order`, `trans`, `district`) are not directly relevant to the topic of customer count by account frequency and ownership type, as they deal with derived products (cards, loans) or transactions, not the core customer-account-ownership relationship.",
+    "table_functions": {
+      "financial.client": "Target Table. Contains the primary entity 'customers' via `client_id`. It is the ultimate source for counting distinct customers.",
+      "financial.disp": "Bridge AND Filtering Table. CRITICAL BRIDGE: It connects `client` (via `client_id`) and `account` (via `account_id`). Filtering Table: Its `type` column provides the 'Owner' filter condition (`type = 'OWNER'`).",
+      "financial.account": "Filtering Table. Contains the `frequency` column needed to filter for weekly issuance (`frequency = 'POPLATEK TYDNE'`).",
+      "financial.card": "Not relevant for this query. Topic is customer count by account attributes, not credit cards.",
+      "financial.district": "Not relevant for this query. Topic is customer count by account attributes, not geographic demographics.",
+      "financial.loan": "Not relevant for this query. Topic is customer count by account attributes, not loans.",
+      "financial.order": "Not relevant for this query. Topic is customer count by account attributes, not payment orders.",
+      "financial.trans": "Not relevant for this query. Topic is customer count by account attributes, not transactions."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "frequency",
+          "relevance_reason": "This column contains the account frequency/issuance type. The query specifically asks about 'weekly issuance', which corresponds to 'POPLATEK TYDNE' based on the hint. This column is essential for filtering accounts with weekly statement issuance.",
+          "observations": "Based on the schema description, this column contains values: 'POPLATEK MESICNE', 'POPLATEK TYDNE', and 'POPLATEK PO OBRATU'. 'POPLATEK TYDNE' directly matches the weekly issuance requirement."
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the primary identifier for accounts. To count 'customers who choose statement of weekly issuance', we need to identify unique accounts. This column is essential for entity identification and counting distinct customers.",
+          "observations": "The column is described as the account id (INTEGER) that represents the id of the account. It's likely the primary key for identifying unique accounts."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This is a foreign key that likely links to customer/demographic information. Since the query asks about customers who 'are Owner', we may need to join to another table containing customer type/ownership information. This column serves as a bridge to access customer attributes.",
+          "observations": "The column is described as representing the location of the branch (INTEGER). It's likely a foreign key to a district or customer table that contains ownership information."
+        }
+      ],
+      "table_summary": "The 'account' table contains account information including issuance frequency and district/branch location. It provides the essential filtering capability for weekly issuance accounts ('POPLATEK TYDNE') and contains the account_id for counting distinct customers. The district_id serves as a critical bridge to access customer ownership information from other tables, which is needed to determine which customers 'are Owner'.",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'card' table contains credit card information including card IDs, disposition IDs, card types (junior/classic/gold), and issuance dates. It does not contain customer information, account ownership status, or statement issuance frequency data. While it has a foreign key (disp_id) that could potentially link to disposition/account tables, the table itself lacks the core attributes needed to answer the query about customers with weekly statement issuance who are owners.",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "This is the primary key that uniquely identifies customers. It will be needed to count distinct customers who meet the specified conditions.",
+          "observations": "Based on schema description, client_id is a unique number that identifies a client. This is essential for counting distinct customers."
+        },
+        {
+          "column_name": "gender",
+          "relevance_reason": "The query asks about customers who 'are Owner'. While 'Owner' might refer to account ownership status rather than gender, this is currently the only column in the client table that could potentially contain categorical information about customer types or statuses.",
+          "observations": "Schema indicates gender contains values 'F' or 'M', not 'Owner'. However, without exploration results, we cannot definitively rule out that this column might contain other values related to customer types."
+        }
+      ],
+      "table_summary": "The client table contains the core customer/entity information with unique client identifiers. While it doesn't appear to directly contain the specific attributes needed for filtering ('weekly issuance' preference or 'Owner' status), it is essential as the primary source for counting distinct customers. This table likely needs to be joined with other tables that contain account preference information (like issuance frequency) and ownership status data.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "This column identifies customers (clients) and is needed to count distinct customers. It serves as the foreign key to connect to the 'client' table where customer information is stored.",
+          "observations": "Based on schema description, client_id represents the id number of client. This is essential for identifying and counting unique customers."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "This column contains the 'Owner' filter condition needed for the query. The query specifically asks for customers who are 'Owner', and this column has values including 'OWNER' according to the schema description.",
+          "observations": "Schema indicates possible values are 'OWNER', 'USER', and 'DISPONENT'. This directly provides the 'Owner' filter condition."
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This column links to the 'account' table where account information including statement issuance frequency (weekly issuance) would be stored. The hint indicates 'POPLATEK TYDNE' stands for weekly issuance, which is likely stored in an account-related table.",
+          "observations": "Schema indicates this represents the id number of account. This is critical for bridging to account information to filter by weekly issuance."
+        },
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "This is the primary key of the disposition table and may be needed for counting or joining operations, though it's not directly mentioned in the query requirements.",
+          "observations": "Schema indicates this is a unique identifier for rows in the disposition table."
+        }
+      ],
+      "table_summary": "The 'disp' table is a disposition/bridge table that connects customers (clients) to their accounts and specifies the relationship type (Owner, User, or Disponient). It is critically relevant because: 1) It contains the 'type' column with 'OWNER' values needed for filtering, 2) It has 'client_id' to identify customers for counting, and 3) It has 'account_id' to link to account information where weekly issuance preference would be stored. This table serves as both a bridge (connecting client and account tables) and a filtering table (providing the Owner condition).",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'district' table contains geographic and demographic information about bank districts, including district names, regions, population statistics, economic indicators (average salary, unemployment rates), and crime statistics. It does not contain any customer information, account data, or attributes related to statement issuance frequency or customer ownership status.",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'loan' table contains information about loans, including loan identifiers, account references, loan dates, amounts, durations, payments, and repayment statuses. It does NOT contain any customer demographic information, account preferences (like statement issuance frequency), or customer types (like 'Owner'). The table's topic is strictly loan transactions, not customer attributes or account settings.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'order' table appears to be a payment/transaction table that records financial orders between accounts. It contains payment characterization (k_symbol), account identifiers, and transaction amounts. While it might contain information about statement issuance types (via k_symbol), it does NOT contain any information about customer types like 'Owner'. The table lacks customer demographic or classification data needed to answer the query about customer ownership status.",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'trans' table contains financial transaction records with details about transaction type, amount, balance, and characterization. While it has a column (k_symbol) that can identify transactions related to weekly statement issuance ('POPLATEK TYDNE'), it lacks any columns indicating customer account holder type (Owner vs other). The table operates at transaction granularity, not customer granularity, and cannot determine which customers 'are Owner' without joining to another table containing customer/account holder information.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification - Primary key for counting distinct customers"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Foreign key to client table for customer identification"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table for weekly issuance filter"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - Contains 'OWNER' value needed for Owner filter"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification - Primary key for joining to disp table"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Filtering - Contains 'POPLATEK TYDNE' value for weekly issuance filter"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "client",
+        "column": "gender",
+        "reject_reason": "Originally marked relevant as potential entity attribute, but exploration shows it's not needed for the query logic. The query only needs client_id for counting distinct customers."
+      },
+      {
+        "table": "client",
+        "column": "birth_date",
+        "reject_reason": "Originally marked relevant as potential entity attribute, but exploration shows it's not needed for the query logic. The query only needs client_id for counting distinct customers."
+      },
+      {
+        "table": "client",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant as linking column, but exploration shows it's not needed for joins. The join path is client→disp→account, not client→district."
+      },
+      {
+        "table": "disp",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant as identification column, but exploration shows it's not needed. The query uses client_id for counting distinct customers, not disp_id."
+      },
+      {
+        "table": "account",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant as linking column, but exploration shows it's not needed for joins. The join path is account→disp→client, not account→district."
+      },
+      {
+        "table": "account",
+        "column": "date",
+        "reject_reason": "Originally marked relevant as potential entity attribute, but exploration shows it's not needed for the query logic. The query only needs frequency for filtering and account_id for joining."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Primary key for customer identification and counting distinct customers"
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Customer attribute - keep for safety per Rule 4"
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Customer attribute - keep for safety per Rule 4"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Customer attribute - keep for safety per Rule 4"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Primary key - keep for safety per Rule 4"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Foreign key linking to client table for customer identification"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key linking to account table for weekly issuance filter"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering condition for 'Owner' (type = 'OWNER')"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Primary key and join key to disp table"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Filtering condition for weekly issuance (frequency = 'POPLATEK TYDNE')"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Account attribute - keep for safety per Rule 4"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Account attribute - keep for safety per Rule 4"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because this is credit card type, not account ownership type. The query requires disp.type for Owner filtering, not card.type."
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because this is transaction type, not account ownership type. The query requires disp.type for Owner filtering, not trans.type."
+      },
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because loan table is not relevant to the topic of customer count by account frequency and ownership. This foreign key creates unnecessary alternative paths."
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because order table is not relevant to the topic of customer count by account frequency and ownership. This foreign key creates unnecessary alternative paths."
+      },
+      {
+        "table": "trans",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because trans table is not relevant to the topic of customer count by account frequency and ownership. This foreign key creates unnecessary alternative paths."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification - Primary key for counting distinct customers"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Foreign key to client table"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - Must be 'OWNER'"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification - Primary key and join key"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Filtering - Must be 'POPLATEK TYDNE' (weekly issuance)"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "client",
+        "column": "gender",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't require gender filtering or output"
+      },
+      {
+        "table": "client",
+        "column": "birth_date",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't require age filtering or output"
+      },
+      {
+        "table": "client",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't require geographic filtering or output"
+      },
+      {
+        "table": "account",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't require date filtering or output"
+      },
+      {
+        "table": "account",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't require geographic filtering or output"
+      },
+      {
+        "table": "card",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant, but rejected because card table is not relevant to customer-account-ownership relationship"
+      },
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because card table is not relevant to customer-account-ownership relationship"
+      },
+      {
+        "table": "district",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but rejected because district table is not relevant to customer-account-ownership relationship"
+      },
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because loan table is not relevant to customer-account-ownership relationship"
+      },
+      {
+        "table": "loan",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because loan table is not relevant to customer-account-ownership relationship"
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because order table is not relevant to customer-account-ownership relationship"
+      },
+      {
+        "table": "trans",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because trans table is not relevant to customer-account-ownership relationship"
+      },
+      {
+        "table": "trans",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because trans table is not relevant to customer-account-ownership relationship"
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because trans table is not relevant to customer-account-ownership relationship"
+      },
+      {
+        "table": "disp",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant, but rejected because disp_id is not needed for counting distinct customers - client_id is sufficient"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing customers.\n2. Filter customers where the issuance frequency attribute equals 'weekly'.\n3. Filter the resulting set further where the customer type (or occupation/role) attribute equals 'Owner'.\n4. Count the number of customers in the final filtered set."
+}

@@ -1,0 +1,485 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing customers and the entity representing consumption events or records.\n2. Filter the customer entity to include only those classified as SME (Small and Medium Enterprises).\n3. Filter the consumption events or records to include only those that occurred in June 2012.\n4. Link (join) the filtered SME customers to their corresponding filtered consumption events.\n5. For each SME customer, calculate the total consumption amount by aggregating (summing) the consumption amounts from their linked events.\n6. From the resulting list of SME customers and their total consumption amounts, identify the customer with the minimum total consumption amount.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "debit_card_specializing.customers",
+      "debit_card_specializing.gasstations",
+      "debit_card_specializing.products",
+      "debit_card_specializing.sqlite_sequence",
+      "debit_card_specializing.transactions_1k",
+      "debit_card_specializing.yearmonth"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a debit card transaction system for specialized customers, primarily focused on fuel/gas station purchases. The database tracks customers (with segmentation), gas stations (with chain and location details), products sold, individual transactions, and monthly consumption summaries. The system appears to support analysis of customer spending patterns across different segments and time periods.",
+    "query_specific_content_analysis": "The query asks: 'Which SME customer consumed the least in June 2012?' This requires:\n1. **Customer Identification**: Need to identify specific SME customers. Relevant columns: `debit_card_specializing.customers.CustomerID` (unique identifier), `debit_card_specializing.customers.Segment` (for SME filtering).\n2. **Time Filtering**: Need to filter for June 2012. Relevant columns: `debit_card_specializing.yearmonth.Date` (formatted as 'YYYYMM'), `debit_card_specializing.transactions_1k.Date` (full date). The hint confirms '201206' format matches `yearmonth.Date`.\n3. **Consumption Measurement**: Need to measure 'consumed' amount. Relevant columns: `debit_card_specializing.yearmonth.Consumption` (monthly aggregated consumption), `debit_card_specializing.transactions_1k.Amount` and `Price` (transaction-level details that could calculate consumption).\n4. **Entity Linking**: Need to connect customers to their consumption records. Foreign keys: `CustomerID` appears in `customers`, `transactions_1k`, and `yearmonth` tables.\n5. **Aggregation & Ranking**: Need to calculate total consumption per SME customer for June 2012, then find the minimum. This requires grouping by customer and using MIN() or ORDER BY with LIMIT.\n\n**Key Column Mapping**:\n- SME Filter: `customers.Segment` = 'SME'\n- Time Filter: `yearmonth.Date` = '201206' (or extracting year/month from `transactions_1k.Date`)\n- Consumption Value: `yearmonth.Consumption` (already aggregated monthly) OR sum of (`transactions_1k.Amount` * `transactions_1k.Price`) from transaction details\n- Customer Identity: `customers.CustomerID`, `customers.Segment`, `customers.Currency` (all customer attributes)\n- Linking Keys: `CustomerID` in all three main tables (`customers`, `transactions_1k`, `yearmonth`)",
+    "table_functions": {
+      "debit_card_specializing.customers": "Acts as both a Filtering Table (contains 'Segment' column to filter SME customers) and a Target Table (contains 'CustomerID' and other attributes needed to identify the specific customer with minimum consumption).",
+      "debit_card_specializing.yearmonth": "Acts as a Target Table (contains 'Consumption' column with pre-aggregated monthly consumption values) and a Filtering Table (contains 'Date' column to filter for June 2012 = '201206'). Also serves as a Bridge Table connecting customers to their monthly consumption summaries via shared 'CustomerID'.",
+      "debit_card_specializing.transactions_1k": "Could serve as an alternative Target Table (contains 'Amount' and 'Price' columns that could calculate consumption via multiplication and summation) and Filtering Table (contains 'Date' column that could be filtered for June 2012 transactions). Also acts as a Bridge Table connecting customers to gas stations and products via foreign keys.",
+      "debit_card_specializing.gasstations": "Potentially a Bridge Table if the query required gas station details, but for this specific query about customer consumption, it's not directly relevant unless consumption needs to be filtered by gas station attributes.",
+      "debit_card_specializing.products": "Potentially a Bridge Table if the query required product details, but for this specific query about customer consumption, it's not directly relevant unless consumption needs to be filtered by product attributes.",
+      "debit_card_specializing.sqlite_sequence": "System table with no semantic relevance to this query."
+    }
+  },
+  "table_exploration": {
+    "debit_card_specializing.customers": {
+      "table_full_name": "debit_card_specializing.customers",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "CustomerID",
+          "relevance_reason": "Provides the unique identifier for customers, which is essential for identifying the specific SME customer with minimum consumption. This column will be used to join with transaction/consumption data and to return the final answer.",
+          "observations": "CustomerID is an INTEGER column that uniquely identifies customers. Based on the schema, it appears to be the primary key for customer identification."
+        },
+        {
+          "column_name": "Segment",
+          "relevance_reason": "Contains the filter criterion 'SME' needed to restrict the analysis to SME customers only. This is a critical filtering column for the query.",
+          "observations": "Segment is a TEXT column that can contain values SME, KAM, or LAM. This directly matches the 'SME' filter requirement in the user question."
+        },
+        {
+          "column_name": "Currency",
+          "relevance_reason": "May be relevant for consumption calculations if consumption amounts need currency conversion or if analysis needs to consider currency-specific consumption patterns.",
+          "observations": "Currency is a TEXT column storing CZK or EUR values. While not directly mentioned in the query, it could affect consumption calculations."
+        }
+      ],
+      "table_summary": "The customers table serves as both a filtering table (via Segment column to identify SME customers) and a target table (via CustomerID to identify the specific customer). It provides the customer dimension data needed to answer 'Which SME customer...' but does not contain consumption data itself. This table will need to be joined with transaction/consumption tables that contain the actual consumption amounts for June 2012.",
+      "exploration_log": []
+    },
+    "debit_card_specializing.gasstations": {
+      "table_full_name": "debit_card_specializing.gasstations",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "GasStationID",
+          "relevance_reason": "This is a foreign key that could link to transaction or consumption data. To answer 'Which SME customer consumed the least', we need to identify consumption patterns, which may involve filtering or grouping by gas station where purchases occurred.",
+          "observations": "GasStationID is the primary identifier for gas stations, likely used as a foreign key in transaction tables."
+        },
+        {
+          "column_name": "ChainID",
+          "relevance_reason": "This could be used to filter or group consumption by gas station chain. SME customers might have different consumption patterns at different chains.",
+          "observations": "ChainID identifies gas station chains, potentially useful for analyzing consumption patterns across different chain types."
+        },
+        {
+          "column_name": "Country",
+          "relevance_reason": "Consumption patterns may vary by country. If SME customers operate in specific countries, this could be a filter dimension.",
+          "observations": "Contains country codes (SVK, CZE) indicating geographic coverage."
+        },
+        {
+          "column_name": "Segment",
+          "relevance_reason": "Gas station segment (Premium, Value for money, etc.) could influence consumption patterns. SME customers might prefer certain segments, affecting their spending.",
+          "observations": "Contains classification categories for gas station chains."
+        }
+      ],
+      "table_summary": "The gasstations table contains identifiers and attributes for gas stations. While it doesn't directly contain customer consumption data, it provides essential foreign keys (GasStationID, ChainID) that would be needed to join with transaction or consumption tables to answer the query about SME customer consumption. The table serves as a bridge/filter table that would be necessary to connect customers to their consumption locations and patterns.",
+      "exploration_log": []
+    },
+    "debit_card_specializing.products": {
+      "table_full_name": "debit_card_specializing.products",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "ProductID",
+          "relevance_reason": "This is a unique identifier that likely serves as a foreign key in consumption/transaction tables. To determine which SME customer consumed the least, we need to join consumption data with product information, and ProductID would be the linking key.",
+          "observations": "Based on schema, ProductID is an INTEGER representing unique product identifiers. This is a typical foreign key column that would connect to transaction or consumption tables."
+        },
+        {
+          "column_name": "Description",
+          "relevance_reason": "While the query doesn't ask about product details, if consumption needs to be filtered by specific product types or categories, this column could be relevant. SME consumption patterns might vary by product type.",
+          "observations": "Contains text descriptions of products like 'Mýtný poplatek', 'Ost.priprav.', 'L-Dálnicní známka 10denní (FA)'. These appear to be toll or fee-related products."
+        }
+      ],
+      "table_summary": "The products table contains product information with unique ProductID identifiers. While it doesn't directly contain consumption data or customer information, it serves as a critical bridge table. To answer 'Which SME customer consumed the least in June 2012', we would need to join consumption/transaction tables (which likely contain customer IDs, dates, and quantities/amounts) with this products table using ProductID as the foreign key. The table's relevance comes from its role as a dimension table that would be joined to fact tables containing the actual consumption metrics.",
+      "exploration_log": []
+    },
+    "debit_card_specializing.sqlite_sequence": {
+      "table_full_name": "debit_card_specializing.sqlite_sequence",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "System metadata table that tracks auto-increment sequence numbers for database tables. Contains no business data relevant to customer consumption analysis.",
+      "exploration_log": []
+    },
+    "debit_card_specializing.transactions_1k": {
+      "table_full_name": "debit_card_specializing.transactions_1k",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "CustomerID",
+          "relevance_reason": "Identifies the customer entity. Required to determine 'which SME customer' consumed the least. This is the primary entity identifier for customers.",
+          "observations": "Column exists and contains integer values. Exploration shows it has non-NULL values and multiple distinct customers in June 2012 data."
+        },
+        {
+          "column_name": "Date",
+          "relevance_reason": "Required to filter transactions for June 2012. The query specifically asks for consumption 'in June 2012', so this column is essential for time-based filtering.",
+          "observations": "Column exists in DATE format. Contains dates including 2012-06 timeframe based on schema description and hint."
+        },
+        {
+          "column_name": "Amount",
+          "relevance_reason": "Required to calculate consumption. Combined with Price, this represents quantity purchased. Consumption calculation requires Amount × Price.",
+          "observations": "Column exists as INTEGER. Contains transaction quantities. Works with Price column for consumption calculation."
+        },
+        {
+          "column_name": "Price",
+          "relevance_reason": "Required to calculate consumption. Combined with Amount, this represents unit price. Consumption calculation requires Amount × Price.",
+          "observations": "Column exists as REAL. Contains unit prices. Works with Amount column for consumption calculation."
+        },
+        {
+          "column_name": "TransactionID",
+          "relevance_reason": "Unique identifier for transactions. May be needed for accurate counting or deduplication when aggregating consumption by customer.",
+          "observations": "Column exists as INTEGER. Described as unique identifier for each transaction."
+        },
+        {
+          "column_name": "CardID",
+          "relevance_reason": "Foreign key that could link to card/customer information. May provide additional context about customer type (SME vs individual) if joined with other tables.",
+          "observations": "Column exists as INTEGER. Represents debit card used for transaction. Could be bridge to customer classification data."
+        },
+        {
+          "column_name": "GasStationID",
+          "relevance_reason": "Foreign key that could link to location or business information. May provide context about transaction patterns relevant to SME classification.",
+          "observations": "Column exists as INTEGER. Represents gas station where transaction occurred."
+        },
+        {
+          "column_name": "ProductID",
+          "relevance_reason": "Foreign key that could link to product information. May help identify business vs personal purchases if product categories indicate commercial use.",
+          "observations": "Column exists as INTEGER. Represents product purchased in transaction."
+        }
+      ],
+      "table_summary": "This table contains transaction records with customer IDs, dates, and purchase details (amount and price) that can be used to calculate consumption per customer. It serves as: 1) A calculation table for determining consumption (Amount × Price), 2) A filtering table for June 2012 transactions (Date column), and 3) A bridge table connecting customers to other entities via foreign keys (CustomerID, CardID, GasStationID, ProductID). However, it lacks explicit SME classification data - the SME status would need to come from another table joined via CustomerID or CardID.",
+      "exploration_log": []
+    },
+    "debit_card_specializing.yearmonth": {
+      "table_full_name": "debit_card_specializing.yearmonth",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "CustomerID",
+          "relevance_reason": "Identifies SME customers. The query asks 'Which SME customer...', so we need this column to identify the specific customer with minimum consumption.",
+          "observations": "Based on schema description, this is the unique identifier for customers. No exploration results available to confirm data quality."
+        },
+        {
+          "column_name": "Date",
+          "relevance_reason": "Provides filtering capability for June 2012. The query specifically asks about consumption 'in June 2012', and the hint confirms this corresponds to '201206' in this column.",
+          "observations": "Schema indicates values are in 'YYYYMM' format. The hint confirms June 2012 = '201206'. No exploration results available to confirm existence of this specific value."
+        },
+        {
+          "column_name": "Consumption",
+          "relevance_reason": "Contains the consumption values needed to determine 'consumed the least'. This is the target metric for comparison and finding the minimum value.",
+          "observations": "Schema describes this as real values representing consumption amounts. No exploration results available to confirm data quality or distribution."
+        }
+      ],
+      "table_summary": "This table contains monthly consumption records for customers, with one row per customer per month. It directly provides all three elements needed to answer the query: customer identification (CustomerID), time filtering (Date = '201206'), and the consumption metric to find the minimum (Consumption).",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "customers": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Identification & Linking: Primary key to identify specific SME customer and join with consumption tables"
+          },
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Filtering: Required to filter for SME customers only (Segment = 'SME')"
+          },
+          {
+            "column_name": "Currency",
+            "relevance_reason": "Potential Filtering/Aggregation: Could affect consumption calculations if currency conversion needed"
+          }
+        ]
+      },
+      "yearmonth": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Linking: Foreign key to join with customers table"
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Filtering: Required to filter for June 2012 (Date = '201206')"
+          },
+          {
+            "column_name": "Consumption",
+            "relevance_reason": "Aggregation & Sorting: Contains pre-aggregated monthly consumption values to find minimum"
+          }
+        ]
+      },
+      "debit_card_specializing.customers": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Currency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.gasstations": {
+        "relevant_columns": [
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.transactions_1k": {
+        "relevant_columns": [
+          {
+            "column_name": "Date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.yearmonth": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Consumption",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "transactions_1k",
+        "column": "CustomerID",
+        "reject_reason": "Exploration shows 0 SME customers in June 2012 transactions, making this table irrelevant for answering the query"
+      },
+      {
+        "table": "transactions_1k",
+        "column": "Date",
+        "reject_reason": "Exploration shows 0 SME customers in June 2012 transactions, making this table irrelevant for answering the query"
+      },
+      {
+        "table": "transactions_1k",
+        "column": "Amount",
+        "reject_reason": "Exploration shows 0 SME customers in June 2012 transactions, making this table irrelevant for answering the query"
+      },
+      {
+        "table": "transactions_1k",
+        "column": "Price",
+        "reject_reason": "Exploration shows 0 SME customers in June 2012 transactions, making this table irrelevant for answering the query"
+      },
+      {
+        "table": "transactions_1k",
+        "column": "TransactionID",
+        "reject_reason": "Exploration shows 0 SME customers in June 2012 transactions, making this table irrelevant for answering the query"
+      },
+      {
+        "table": "transactions_1k",
+        "column": "CardID",
+        "reject_reason": "Exploration shows 0 SME customers in June 2012 transactions, making this table irrelevant for answering the query"
+      },
+      {
+        "table": "gasstations",
+        "column": "GasStationID",
+        "reject_reason": "Not needed for direct answer - yearmonth table already provides aggregated consumption without requiring gas station details"
+      },
+      {
+        "table": "gasstations",
+        "column": "ChainID",
+        "reject_reason": "Not needed for direct answer - query only asks which SME customer, not about gas station characteristics"
+      },
+      {
+        "table": "gasstations",
+        "column": "Country",
+        "reject_reason": "Not needed for direct answer - query only asks which SME customer, not about geographic location"
+      },
+      {
+        "table": "gasstations",
+        "column": "Segment",
+        "reject_reason": "Not needed for direct answer - query only asks which SME customer, not about gas station segment"
+      },
+      {
+        "table": "products",
+        "column": "ProductID",
+        "reject_reason": "Not needed for direct answer - yearmonth table already provides aggregated consumption without requiring product details"
+      },
+      {
+        "table": "products",
+        "column": "Description",
+        "reject_reason": "Not needed for direct answer - query only asks which SME customer, not about product types"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "customers": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Identification - Primary key for customer identification and joining"
+          },
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Filtering - Required to filter SME customers only"
+          },
+          {
+            "column_name": "Currency",
+            "relevance_reason": "Direct Result - May be needed to identify the customer (could be part of customer attributes)"
+          }
+        ]
+      },
+      "yearmonth": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Linking - Foreign key to join with customers table"
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Filtering - Required to filter for June 2012 (201206)"
+          },
+          {
+            "column_name": "Consumption",
+            "relevance_reason": "Aggregation - Pre-aggregated monthly consumption value for ranking"
+          }
+        ]
+      },
+      "debit_card_specializing.customers": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Currency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.gasstations": {
+        "relevant_columns": [
+          {
+            "column_name": "Segment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.transactions_1k": {
+        "relevant_columns": [
+          {
+            "column_name": "Date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "debit_card_specializing.yearmonth": {
+        "relevant_columns": [
+          {
+            "column_name": "CustomerID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Consumption",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "transactions_1k",
+        "column": "CustomerID",
+        "reject_reason": "Originally marked relevant, but rejected because exploration shows no SME transactions in June 2012 (count = 0), making this path unusable for answering the query"
+      },
+      {
+        "table": "transactions_1k",
+        "column": "Date",
+        "reject_reason": "Originally marked relevant, but rejected because transactions_1k path has no SME data for June 2012, making it irrelevant for this query"
+      },
+      {
+        "table": "transactions_1k",
+        "column": "Amount",
+        "reject_reason": "Originally marked relevant, but rejected because transactions_1k path has no SME data for June 2012, making aggregation columns unnecessary"
+      },
+      {
+        "table": "transactions_1k",
+        "column": "Price",
+        "reject_reason": "Originally marked relevant, but rejected because transactions_1k path has no SME data for June 2012, making aggregation columns unnecessary"
+      },
+      {
+        "table": "transactions_1k",
+        "column": "TransactionID",
+        "reject_reason": "Originally marked relevant, but rejected because transactions_1k path has no SME data for June 2012, making identification columns unnecessary"
+      },
+      {
+        "table": "transactions_1k",
+        "column": "Time",
+        "reject_reason": "Originally marked relevant, but rejected because transactions_1k path has no SME data for June 2012, making time filtering unnecessary"
+      },
+      {
+        "table": "gasstations",
+        "column": "GasStationID",
+        "reject_reason": "Originally marked relevant, but rejected because transactions_1k path is not usable, so gas station linking is not needed"
+      },
+      {
+        "table": "gasstations",
+        "column": "Segment",
+        "reject_reason": "Originally marked relevant, but rejected because gas station segment filtering is not required for customer consumption query"
+      },
+      {
+        "table": "products",
+        "column": "ProductID",
+        "reject_reason": "Originally marked relevant, but rejected because transactions_1k path is not usable, so product linking is not needed"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing customers and the entity representing consumption events or records.\n2. Filter the customer entity to include only those classified as SME (Small and Medium Enterprises).\n3. Filter the consumption events or records to include only those that occurred in June 2012.\n4. Link (join) the filtered SME customers to their corresponding filtered consumption events.\n5. For each SME customer, calculate the total consumption amount by aggregating (summing) the consumption amounts from their linked events.\n6. From the resulting list of SME customers and their total consumption amounts, identify the customer with the minimum total consumption amount."
+}

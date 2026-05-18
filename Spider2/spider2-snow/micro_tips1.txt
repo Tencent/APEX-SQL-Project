@@ -1,0 +1,53 @@
+### REFERENCE MANUAL: DATABASE EXPLORATION & HANDLING STRATEGIES
+**IMPORTANT**: the following strategies are for guidance only. If there is any conflict between the tips and the Logical Plan or the User Question, **always prioritize the Logical Plan and the User Question**.
+
+#### Entity & Scope Isolation
+- If a Fact table contains categorical columns (e.g., MetricID, EventType), you MUST filter for the specific value (e.g., WHERE MetricID = '...') before aggregating to avoid summing unrelated data.
+- Do not guess ambiguous ID codes; use `SELECT DISTINCT col FROM table WHERE col ILIKE '%keyword%'` to find the exact ID required.
+- If a query returns vastly more rows than expected, check if you forgot to filter a specific 'Type', 'Year', or 'Category' column.
+
+#### Join vs. Set Operations
+- For independent events (e.g., Sends vs Opens, Inflows vs Outflows), use `UNION ALL` followed by `GROUP BY` to preserve all data, rather than JOINs which drop non-matching rows.
+- For hierarchical data (e.g., Orders -> Items) where the child is only valid if the parent exists, use `JOIN` (Inner or Left).
+- To prevent data loss, run a `COUNT(*)` on the primary table vs the joined result; if rows drop significantly, investigate Join Keys or switch to `LEFT JOIN`.
+
+#### NULL & Zero Handling
+- When calculating ratios or division, **FILTER OUT** rows where the denominator is 0 or NULL (`WHERE denom > 0`) to avoid errors and meaningless zero-denominator results.
+- For additive aggregations (Sum/Count), use `COALESCE(column, 0)` to convert NULLs to zero, ensuring valid rows are preserved even if some values are missing.
+- For string concatenations or comparisons, use `COALESCE(column, '')` to handle NULL strings.
+
+#### Identifier & Syntax Precision
+- Always run `SELECT * FROM table LIMIT 1` first to verify the exact column names and casing before writing complex queries.
+- For case-sensitive databases (like Snowflake), always use double quotes for identifiers (e.g., `"Column"`) matching the exact casing found in exploration.
+- Double quote all identifiers to prevent syntax errors if a column name happens to be a reserved keyword (e.g., `"Group"`, `"Order"`).
+
+#### Date Format Handling
+- If a date column is a NUMBER (e.g., 20230101), convert it using `TO_DATE(column, 'YYYYMMDD')`.
+- If a date column is TEXT with an unclear format, use `TRY_TO_DATE` with the appropriate format string to avoid errors.
+- If a timestamp column is a huge number (microseconds), divide by 1,000,000 and use `TO_TIMESTAMP_NTZ` for conversion.
+
+#### JSON Data Handling
+- To extract elements from JSON array structures, use `LATERAL FLATTEN`.
+- To extract values from nested JSON objects, use colon notation (json_column:key) or `JSON_EXTRACT_PATH_TEXT`.
+- Filter out empty or NULL JSON arrays using `json_column IS NOT NULL AND json_column != '[]'`.
+
+#### String Normalization
+- Handle case variations in string columns by using `UPPER()` or `LOWER()` on both sides of the comparison.
+- Use `TRIM()` to handle potential leading or trailing whitespace in string join keys or filters.
+- Use `REPLACE()` or `REGEXP_REPLACE()` to clean up special characters in text fields.
+
+#### Geographic Data Handling
+- If geometry columns are stored as BINARY or TEXT, use `TO_GEOGRAPHY()` to convert them to a usable format.
+- Exclude records with NULL coordinates before performing spatial operations to avoid errors.
+- If coordinates are in degrees, use `RADIANS()` before performing trigonometric calculations.
+
+#### Aggregation Tie-Breaking
+- In ranking scenarios with ties, use `ROW_NUMBER()` with a deterministic `ORDER BY` (e.g., alphabetical) to ensure consistent results.
+- To select the most recent or earliest record per group, use `ORDER BY date_column DESC/ASC LIMIT 1`.
+
+#### Data Type Conversion
+- Use `TRY_TO_NUMBER()` or `TRY_CAST()` when converting TEXT columns to numbers to handle non-numeric garbage safely.
+- Convert VARIANT or TEXT booleans using `::BOOLEAN` or a `CASE WHEN` statement.
+- Use `SPLIT()` or `PARSE_JSON()` to convert text-encoded arrays into usable array structures.
+
+

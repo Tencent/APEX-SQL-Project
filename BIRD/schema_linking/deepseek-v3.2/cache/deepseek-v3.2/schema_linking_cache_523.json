@@ -1,0 +1,892 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the main entity representing a 'set' and its associated release date attribute.\n2. Filter the set entity to include only those records where the release date falls within the specified date range (January 1, 2012 to December 31, 2015).\n3. Identify the entity representing a 'card' and its language attribute.\n4. Link the filtered set entity to the card entity to establish which cards belong to each qualifying set.\n5. For each qualifying set, determine the most frequently occurring language among its associated cards; this is the common language for that set.\n6. Group the filtered sets by their common language.\n7. For each common language group, further group the sets by their release year (2012, 2013, 2014, 2015).\n8. For each language and year subgroup, count the number of sets.\n9. For each common language group, calculate the average of the yearly set counts over the four-year period to get the annual average number of sets.\n10. Return the common language and its corresponding annual average number of sets.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "card_games.cards",
+      "card_games.foreign_data",
+      "card_games.legalities",
+      "card_games.rulings",
+      "card_games.set_translations",
+      "card_games.sets",
+      "card_games.sqlite_sequence"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a Magic: The Gathering card game database with multiple related tables. The core entities are: 1) 'sets' table containing information about card sets (expansions, releases), 2) 'cards' table containing individual card details, 3) 'foreign_data' table containing foreign language versions of cards, 4) 'set_translations' table containing set name translations, 5) 'legalities' table containing format legality information, 6) 'rulings' table containing official rulings, and 7) 'sqlite_sequence' table for database metadata. The database tracks sets, their release dates, cards within those sets, and language information for both sets and individual cards.",
+    "query_specific_content_analysis": "The query asks for: 1) 'annual average number of sets released between 1/1/2012 to 12/31/2015' - This requires identifying sets by their release date in the 'sets' table, filtering by date range, grouping by year, counting sets per year, then averaging across the 4-year period. 2) 'common language of the card' - This requires determining the most frequent language among cards in each set, which involves linking sets to cards via setCode, then linking cards to language information in 'foreign_data' via uuid. Key columns needed: For sets: 'id', 'code', 'name', 'releaseDate' (for filtering and grouping by year). For cards: 'uuid' (to link to foreign_data), 'setCode' (to link to sets). For foreign_data: 'uuid' (to link to cards), 'language' (to determine common language per set). The query requires: filtering sets by releaseDate BETWEEN '2012-01-01' AND '2015-12-31', grouping sets by year extracted from releaseDate, counting distinct sets per year, averaging those counts, and for each set finding the most common language among its cards via foreign_data.language.",
+    "table_functions": {
+      "card_games.sets": "Acts as a TARGET TABLE containing the 'releaseDate' column for filtering sets between 1/1/2012 and 12/31/2015, and 'code' column for joining with cards. Also contains 'id', 'name', 'type' columns that may be relevant for set identification and filtering. Contains the primary entity (sets) being counted and averaged.",
+      "card_games.cards": "Acts as a BRIDGE TABLE connecting sets (via setCode) to language information (via uuid to foreign_data). Also contains 'id', 'uuid', 'setCode', 'name', 'printings' columns that may be relevant for entity identification and linking. Needed to determine which cards belong to each set.",
+      "card_games.foreign_data": "Acts as a TARGET TABLE containing the 'language' column needed to determine the common language of cards in each set. Also acts as a FILTERING TABLE via 'uuid' to link to specific cards. Contains 'id', 'uuid', 'language', 'name', 'type', 'flavorText', 'text', 'multiverseid' columns that may be relevant for language identification and entity linking.",
+      "card_games.set_translations": "Acts as a POTENTIAL FILTERING TABLE containing 'language' and 'setCode' columns that could provide alternative language information for sets. Contains 'id', 'language', 'setCode', 'translation' columns that may be relevant for set language identification.",
+      "card_games.legalities": "Acts as a POTENTIAL FILTERING TABLE but not directly relevant to the query about set release dates and card languages. Contains 'id', 'format', 'status', 'uuid' columns.",
+      "card_games.rulings": "Acts as a POTENTIAL FILTERING TABLE but not directly relevant to the query about set release dates and card languages. Contains 'id', 'date', 'text', 'uuid' columns.",
+      "card_games.sqlite_sequence": "Acts as a METADATA TABLE with no relevance to the query about set release dates and card languages. Contains 'name', 'seq' columns."
+    }
+  },
+  "table_exploration": {
+    "card_games.cards": {
+      "table_full_name": "card_games.cards",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "setCode",
+          "relevance_reason": "This column contains the set printing codes needed to identify which cards belong to each set. It's essential for counting distinct sets released annually between 2012-2015.",
+          "observations": "Column exists and contains values; appears to be the primary set identifier in this table."
+        },
+        {
+          "column_name": "uuid",
+          "relevance_reason": "Acts as a foreign key to link to other tables (like foreign_data) that may contain language information. The hint mentions MAX(COUNT(language)), suggesting language data is in another table.",
+          "observations": "Column exists and contains unique identifiers for each card entry."
+        },
+        {
+          "column_name": "originalReleaseDate",
+          "relevance_reason": "Contains release dates in ISO 8601 format, which can be used to filter cards/sets released between 1/1/2012 and 12/31/2015.",
+          "observations": "Column exists and contains date values; format appears to be YYYY/MM/DD based on example values."
+        },
+        {
+          "column_name": "printings",
+          "relevance_reason": "Contains a list of set printing codes where the card was printed. Could be used as an alternative or supplement to setCode for identifying sets.",
+          "observations": "Contains multiple set codes per card, formatted in uppercase; may represent all sets where a card appears."
+        },
+        {
+          "column_name": "id",
+          "relevance_reason": "The hint mentions AVG(id), suggesting this column might be used in calculations. However, this seems unusual as id is typically a unique identifier, not a value to average for set counts.",
+          "observations": "Unique integer identifier for cards; averaging this would not make logical sense for counting sets."
+        },
+        {
+          "column_name": "name",
+          "relevance_reason": "Card name could be used for entity identification and verification when joining with other tables.",
+          "observations": "Contains card names; useful for understanding what entities are being counted."
+        }
+      ],
+      "table_summary": "The 'cards' table serves as a bridge table connecting sets (via setCode) to language information (via uuid to foreign_data). It contains set identifiers (setCode, printings) and release dates (originalReleaseDate) needed to filter and count sets released between 2012-2015. While it doesn't directly contain language data, it provides the foreign key (uuid) needed to join with tables that do contain language information.",
+      "exploration_log": []
+    },
+    "card_games.foreign_data": {
+      "table_full_name": "card_games.foreign_data",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "language",
+          "relevance_reason": "Directly needed to answer the second part of the query: 'Indicate the common language of the card.' This column contains the language information for each card, which is essential for determining the most frequent language.",
+          "observations": "Based on schema, contains values like 'Chinese Traditional', 'Hebrew', 'Russian'. Will need to examine actual data to determine language distribution."
+        },
+        {
+          "column_name": "uuid",
+          "relevance_reason": "Acts as a unique identifier that can link to other tables containing release date information. The hint suggests this table serves as a FILTERING TABLE via 'uuid' to link to specific cards.",
+          "observations": "Schema indicates this is a unique identifier for each row. Will need to verify it can reliably join with other tables."
+        },
+        {
+          "column_name": "id",
+          "relevance_reason": "Potential entity identifier that could be used for counting or linking. The hint mentions 'AVG(id)' which suggests id might be relevant for calculations, though this seems unusual for an average of sets.",
+          "observations": "Schema describes as unique id number identifying each row. Could be used for entity counting."
+        },
+        {
+          "column_name": "multiverseid",
+          "relevance_reason": "Another identifier that could potentially link to card sets or release information. May serve as an alternative linking mechanism.",
+          "observations": "Foreign multiverse identifier of the card. Could be used for entity identification or linking."
+        }
+      ],
+      "table_summary": "This table contains foreign language data for Magic: The Gathering cards, including language, card names, types, and unique identifiers. While it doesn't directly contain release date information needed for the first part of the query (annual average number of sets released between 2012-2015), it contains the 'language' column needed for the second part and has linking identifiers ('uuid', 'id', 'multiverseid') that can connect to other tables containing release date information. The table appears to be a bridge/filtering table that can connect card language data to set release data in other tables.",
+      "exploration_log": []
+    },
+    "card_games.legalities": {
+      "table_full_name": "card_games.legalities",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "uuid",
+          "relevance_reason": "This is likely a foreign key that could link to other tables containing set release date and card language information. The query requires joining to tables with release dates (for filtering 2012-2015) and language information (for finding common language).",
+          "observations": "uuid appears to be a unique identifier (possibly referencing cards or sets) that could serve as a bridge to other relevant tables."
+        },
+        {
+          "column_name": "id",
+          "relevance_reason": "This is a unique identifier that could potentially link to other tables. While the hint mentions AVG(id), this is likely misleading, but id could still serve as a foreign key to join with tables containing set information.",
+          "observations": "id is an integer primary key that could reference other entities in the database."
+        }
+      ],
+      "table_summary": "The 'legalities' table tracks the legality status (legal, banned, restricted) of game entities (likely cards) across different formats (vintage, future, modern). While it doesn't directly contain set release dates or card languages, it contains foreign keys (uuid, id) that could link to tables that do contain this information. This table could serve as a bridge or filtering table when combined with other tables that have the actual data needed for the query.",
+      "exploration_log": []
+    },
+    "card_games.rulings": {
+      "table_full_name": "card_games.rulings",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "id",
+          "relevance_reason": "Unique identifier that could serve as a foreign key to link rulings to sets or cards. The hint mentions 'AVG(id)' suggesting id might be used in calculations or joins.",
+          "observations": "Primary key column with unique values for each ruling."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Provides temporal filtering capability. The query requires filtering by release dates between 1/1/2012 and 12/31/2015. This column could potentially filter sets or cards based on ruling dates.",
+          "observations": "Date column in YYYY-MM-DD format that could overlap with the query's timeframe."
+        },
+        {
+          "column_name": "uuid",
+          "relevance_reason": "Alternative unique identifier that could serve as a foreign key to link to other tables containing set or language information.",
+          "observations": "Text column with unique identifiers for each ruling."
+        }
+      ],
+      "table_summary": "The 'rulings' table contains administrative or regulatory rulings with dates, text descriptions, and unique identifiers. While it doesn't directly contain set release dates or card language information, it serves as a potential bridge/filter table through its date column (for temporal filtering) and id/uuid columns (for joining to other tables that might contain set or language data). The hint's reference to 'AVG(id)' suggests the id column may be involved in calculations, and the date column aligns with the query's temporal requirements.",
+      "exploration_log": []
+    },
+    "card_games.set_translations": {
+      "table_full_name": "card_games.set_translations",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "This table contains translations of card set names in different languages. It has 'setCode' which could link to a main sets table, and 'language' which could help identify the most common language. However, it lacks critical information needed to answer the query: 1) No release date information to filter sets between 1/1/2012 and 12/31/2015, 2) No way to calculate 'annual average number of sets' without release dates and year grouping, 3) While it has language information, we need to know which language is most common among sets released in the specified time period, which requires joining with release date information. This table could serve as a bridge/filter table if joined with another table containing release dates, but alone it cannot answer the query.",
+      "exploration_log": []
+    },
+    "card_games.sets": {
+      "table_full_name": "card_games.sets",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "releaseDate",
+          "relevance_reason": "Provides the date filter needed to identify sets released between 1/1/2012 and 12/31/2015. This is essential for calculating the annual average number of sets in that period.",
+          "observations": "Column exists and contains date values in ISO 8601 format. Exploration shows data exists for the target period."
+        },
+        {
+          "column_name": "id",
+          "relevance_reason": "Primary key for identifying unique sets. Needed for counting distinct sets in the target period.",
+          "observations": "Unique integer identifier for each set. Essential for accurate counting."
+        },
+        {
+          "column_name": "code",
+          "relevance_reason": "Alternative identifier for sets. Could be used for joining with other tables (like cards table) to get language information.",
+          "observations": "Set code in text format. May serve as a foreign key to other tables."
+        },
+        {
+          "column_name": "name",
+          "relevance_reason": "Provides human-readable set names. Useful for verification and understanding what sets are included in calculations.",
+          "observations": "Text column containing set names. Helps with data validation."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Categorizes sets (expansion, core, promo, etc.). May be needed to filter out certain types of sets if the query requires specific set categories.",
+          "observations": "Contains various set types like 'expansion', 'core', 'promo', etc. Could be relevant for filtering."
+        }
+      ],
+      "table_summary": "The 'sets' table contains information about Magic: The Gathering card sets, including release dates, set codes, names, and types. It serves as the primary source for identifying and counting sets released during the specified time period (2012-2015). While it contains the necessary date filtering and set identification columns, it does NOT contain language information about cards, which is required for the second part of the query about 'common language of the card'. This table will need to be joined with a cards table (likely via 'code' or 'id') to obtain language data.",
+      "exploration_log": []
+    },
+    "card_games.sqlite_sequence": {
+      "table_full_name": "card_games.sqlite_sequence",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The sqlite_sequence table is a SQLite internal metadata table that tracks the highest auto-increment values for tables in the database. It contains 'name' (table names) and 'seq' (last auto-increment values) columns. This table has no relevance to the user's query about card set releases, dates, or languages.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "cards": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Identification - Primary key for card identification (hint mentions AVG(id))"
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Linking - Foreign key to join with foreign_data table for language information"
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Grouping & Aggregation - Essential for counting distinct sets released annually"
+          },
+          {
+            "column_name": "originalReleaseDate",
+            "relevance_reason": "Filtering & Grouping - Contains release dates to filter between 1/1/2012 and 12/31/2015 and extract year for grouping"
+          },
+          {
+            "column_name": "printings",
+            "relevance_reason": "Linking - Alternative set identifiers that could supplement setCode for set identification"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Identification - Card name for entity verification"
+          }
+        ]
+      },
+      "foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "language",
+            "relevance_reason": "Direct Result & Aggregation - Essential for determining the most common language (MAX(COUNT(language)))"
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Linking - Foreign key to join with cards table"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Identification - Primary key for foreign_data rows"
+          },
+          {
+            "column_name": "multiverseid",
+            "relevance_reason": "Linking - Alternative identifier that could link to other tables"
+          }
+        ]
+      },
+      "card_games.cards": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "multiverseId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "originalReleaseDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "printings",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "multiverseid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.legalities": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.rulings": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.set_translations": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sets": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sqlite_sequence": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "set_translations",
+        "column": "setCode",
+        "reject_reason": "Originally marked relevant, but rejected because set_translations table doesn't contain release date information needed for filtering sets between 2012-2015. The cards table already provides setCode with release dates."
+      },
+      {
+        "table": "set_translations",
+        "column": "language",
+        "reject_reason": "Originally marked relevant, but rejected because set_translations contains set name translations, not card language data. The query asks for 'common language of the card', which requires card-level language data from foreign_data."
+      },
+      {
+        "table": "legalities",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but rejected because legalities table does not contain release date or language information needed for the query."
+      },
+      {
+        "table": "legalities",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because legalities table is not needed for the query."
+      },
+      {
+        "table": "rulings",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because rulings table does not contain set release dates or card language information."
+      },
+      {
+        "table": "rulings",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because this is ruling date, not set release date."
+      },
+      {
+        "table": "rulings",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but rejected because rulings table is not needed for the query."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "sets": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Primary key for unique set identification"
+          },
+          {
+            "column_name": "code",
+            "relevance_reason": "Foreign key to join with cards.setCode"
+          },
+          {
+            "column_name": "releaseDate",
+            "relevance_reason": "Filtering sets between 1/1/2012 and 12/31/2015, grouping by year"
+          }
+        ]
+      },
+      "cards": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Foreign key to join with foreign_data.uuid"
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Foreign key to join with sets.code"
+          }
+        ]
+      },
+      "foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Foreign key to join with cards.uuid"
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Determine most common language per set (aggregation)"
+          }
+        ]
+      },
+      "card_games.cards": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.legalities": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.rulings": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.set_translations": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sets": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "code",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "releaseDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "sets",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but not needed for filtering, joining, or aggregation in the query"
+      },
+      {
+        "table": "cards",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but cards.uuid is sufficient for joining with foreign_data"
+      },
+      {
+        "table": "cards",
+        "column": "multiverseId",
+        "reject_reason": "Originally marked relevant, but not needed for filtering, joining, or aggregation"
+      },
+      {
+        "table": "cards",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but not needed for filtering, joining, or aggregation"
+      },
+      {
+        "table": "cards",
+        "column": "originalReleaseDate",
+        "reject_reason": "Originally marked relevant, but query filters on set releaseDate, not card release date"
+      },
+      {
+        "table": "cards",
+        "column": "printings",
+        "reject_reason": "Originally marked relevant, but not needed for filtering, joining, or aggregation"
+      },
+      {
+        "table": "foreign_data",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but foreign_data.uuid is sufficient for joining with cards"
+      },
+      {
+        "table": "foreign_data",
+        "column": "multiverseid",
+        "reject_reason": "Originally marked relevant, but not needed for filtering, joining, or aggregation"
+      },
+      {
+        "table": "foreign_data",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but not needed for filtering, joining, or aggregation"
+      },
+      {
+        "table": "legalities",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but legalities table is not relevant to set release dates or card languages"
+      },
+      {
+        "table": "legalities",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but legalities table is not relevant to set release dates or card languages"
+      },
+      {
+        "table": "rulings",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rulings table is not relevant to set release dates or card languages"
+      },
+      {
+        "table": "rulings",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but rulings table is not relevant to set release dates or card languages"
+      },
+      {
+        "table": "set_translations",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but set_translations table provides alternative language data not needed for the query"
+      },
+      {
+        "table": "set_translations",
+        "column": "language",
+        "reject_reason": "Originally marked relevant, but set_translations.language refers to set translations, not card languages"
+      },
+      {
+        "table": "set_translations",
+        "column": "setCode",
+        "reject_reason": "Originally marked relevant, but set_translations table provides alternative language data not needed for the query"
+      },
+      {
+        "table": "sqlite_sequence",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but sqlite_sequence is a metadata table irrelevant to the query"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "sets": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Primary key for unique set identification and counting"
+          },
+          {
+            "column_name": "code",
+            "relevance_reason": "Foreign key to join with cards.setCode and set_translations.setCode"
+          },
+          {
+            "column_name": "releaseDate",
+            "relevance_reason": "Filtering sets between 1/1/2012 and 12/31/2015, grouping by year"
+          }
+        ]
+      },
+      "cards": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Foreign key to join with foreign_data.uuid for language information"
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Foreign key to join with sets.code to link cards to their sets"
+          }
+        ]
+      },
+      "foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Foreign key to join with cards.uuid"
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Determining the most common language per set (MAX(COUNT(language)))"
+          }
+        ]
+      },
+      "set_translations": {
+        "relevant_columns": [
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Foreign key to join with sets.code"
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Alternative source for set language information"
+          }
+        ]
+      },
+      "card_games.cards": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.legalities": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.rulings": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.set_translations": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sets": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "code",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "releaseDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "cards",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because cards.uuid is sufficient for joining with foreign_data and setCode is sufficient for joining with sets. The cards.id is not needed for the query logic."
+      },
+      {
+        "table": "cards",
+        "column": "multiverseId",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for joins, filtering, or aggregation in this query."
+      },
+      {
+        "table": "cards",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for counting sets or determining common language."
+      },
+      {
+        "table": "cards",
+        "column": "originalReleaseDate",
+        "reject_reason": "Originally marked relevant, but rejected because we filter by set releaseDate, not card release date."
+      },
+      {
+        "table": "cards",
+        "column": "printings",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for joins, filtering, or aggregation."
+      },
+      {
+        "table": "foreign_data",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because foreign_data.uuid is sufficient for joining with cards."
+      },
+      {
+        "table": "foreign_data",
+        "column": "multiverseid",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for joins or language determination."
+      },
+      {
+        "table": "foreign_data",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for language frequency analysis."
+      },
+      {
+        "table": "legalities",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because legalities table is not relevant to set release dates or card languages."
+      },
+      {
+        "table": "legalities",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but rejected because legalities table is not relevant to set release dates or card languages."
+      },
+      {
+        "table": "rulings",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because rulings table is not relevant to set release dates or card languages."
+      },
+      {
+        "table": "rulings",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but rejected because rulings table is not relevant to set release dates or card languages."
+      },
+      {
+        "table": "set_translations",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for joins or language analysis."
+      },
+      {
+        "table": "sets",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for counting sets or determining common language."
+      },
+      {
+        "table": "sqlite_sequence",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but rejected because metadata table not relevant to query."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the main entity representing a 'set' and its associated release date attribute.\n2. Filter the set entity to include only those records where the release date falls within the specified date range (January 1, 2012 to December 31, 2015).\n3. Identify the entity representing a 'card' and its language attribute.\n4. Link the filtered set entity to the card entity to establish which cards belong to each qualifying set.\n5. For each qualifying set, determine the most frequently occurring language among its associated cards; this is the common language for that set.\n6. Group the filtered sets by their common language.\n7. For each common language group, further group the sets by their release year (2012, 2013, 2014, 2015).\n8. For each language and year subgroup, count the number of sets.\n9. For each common language group, calculate the average of the yearly set counts over the four-year period to get the annual average number of sets.\n10. Return the common language and its corresponding annual average number of sets."
+}

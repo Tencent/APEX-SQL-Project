@@ -1,0 +1,1368 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the specific race event (e.g., from an `events` or `races` table) using the provided date '2015-11-29'.\n2. Join the identified race event with the participant results (e.g., `results` or `driver_standings` table) to retrieve all drivers who participated in that race.\n3. Filter the participant results to isolate records where the finishing status (e.g., `status` column) indicates 'did not finish' or an equivalent non-completion status.\n4. Calculate the count of distinct drivers from the filtered results who did not finish the race.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "formula_1.circuits",
+      "formula_1.constructorResults",
+      "formula_1.constructorStandings",
+      "formula_1.constructors",
+      "formula_1.driverStandings",
+      "formula_1.drivers",
+      "formula_1.lapTimes",
+      "formula_1.pitStops",
+      "formula_1.qualifying",
+      "formula_1.races",
+      "formula_1.results",
+      "formula_1.seasons",
+      "formula_1.sqlite_sequence",
+      "formula_1.status"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a Formula 1 racing database containing information about circuits, races, drivers, constructors, race results, standings, lap times, pit stops, qualifying sessions, and status codes. The database tracks the complete lifecycle of Formula 1 events from race scheduling to final results and driver/constructor performance metrics.",
+    "query_specific_content_analysis": "The query asks: 'For the race happened in 2015/11/29, how many drivers did not finish the game?' This requires:\n1. Identify the specific race using date '2015-11-29' from the 'races' table.\n2. Find all drivers who participated in that race via the 'results' table.\n3. Filter drivers who did not finish based on race completion status.\n4. Count distinct drivers from filtered results.\n\nKey elements:\n- Date filter: '2015-11-29' → races.date\n- Race identification: races.raceId\n- Driver participation: results.driverId\n- Finish status determination: Multiple approaches:\n  a) Direct status filtering: results.statusId → join with status.statusId where status.status indicates non-completion\n  b) Indirect indicators: results.laps (incomplete laps), results.time (null/empty for DNF), results.position (null/0 for DNF)\n- Driver identification: drivers.driverId, drivers.driverRef, drivers.forename, drivers.surname\n- Counting: Need to count distinct driverId values\n\nPotential status indicators for 'did not finish':\n- status.status values like 'Accident', 'Collision', 'Engine', 'Retired', 'Mechanical', etc.\n- results.laps < total race laps\n- results.time is null or contains '+' (time behind winner)\n- results.position is null or 0",
+    "table_functions": {
+      "formula_1.races": "Acts as a filtering table to identify the specific race using date '2015-11,29'. Contains raceId for joining and date for filtering. Also provides race context (name, year, circuit).",
+      "formula_1.results": "Primary target table containing driver participation and finish status. Contains driverId for driver identification, raceId for joining with races, and multiple columns for determining finish status: statusId (direct status code), laps (completed laps), time (finish time), position (finishing position), positionOrder (finishing order).",
+      "formula_1.status": "Filtering table that provides textual descriptions of status codes. Contains statusId for joining with results.statusId and status column with textual descriptions that can be filtered for non-finish statuses (e.g., 'Accident', 'Retired', 'Engine failure').",
+      "formula_1.drivers": "Reference table for driver information. Contains driverId for joining with results.driverId and driver details (driverRef, forename, surname). Needed for complete driver identification but not strictly required for counting.",
+      "formula_1.driverStandings": "Potential secondary table containing driver-race relationships via driverId and raceId. Could provide alternative participation data but results table is more direct for finish status.",
+      "formula_1.lapTimes": "Contains driver participation evidence via driverId and raceId. Could help identify drivers who participated but lap data doesn't directly indicate finish status.",
+      "formula_1.pitStops": "Contains driver participation evidence via driverId and raceId. Pit stop data indicates active participation but doesn't directly indicate finish status.",
+      "formula_1.qualifying": "Contains driver participation evidence via driverId and raceId. Qualifying data indicates entry but doesn't directly indicate race finish status."
+    }
+  },
+  "table_exploration": {
+    "formula_1.constructorResults": {
+      "table_full_name": "formula_1.constructorResults",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The constructorResults table tracks constructor team results in races, not individual driver results. It contains constructor-level information (constructorId, points, status) per race (raceId). While it has some relevant foreign keys (raceId) and a status column, it does not contain driver-level information needed to answer 'how many drivers did not finish'. The table operates at the constructor/team level, not the individual driver level required by the query.",
+      "exploration_log": []
+    },
+    "formula_1.constructorStandings": {
+      "table_full_name": "formula_1.constructorStandings",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The constructorStandings table tracks constructor performance in races (points, position, wins) but does not contain driver information, race dates, or driver finishing status. The query asks about drivers who did not finish a specific race, which requires driver-level race results data, not constructor-level standings.",
+      "exploration_log": []
+    },
+    "formula_1.constructors": {
+      "table_full_name": "formula_1.constructors",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'constructors' table contains information about Formula 1 racing teams (constructors), including their IDs, names, nationalities, and URLs. It does not contain any data about individual drivers, race dates, race results, or finish statuses. While it contains 'constructorId' which could potentially serve as a foreign key to link to driver information in other tables, the user question specifically asks about drivers who did not finish a particular race, which requires direct access to driver and race result data, not constructor information.",
+      "exploration_log": []
+    },
+    "formula_1.driverStandings": {
+      "table_full_name": "formula_1.driverStandings",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "raceId",
+          "relevance_reason": "Foreign key needed to identify the specific race on 2015/11/29. Must join with a races table to filter by date.",
+          "observations": "Integer column that identifies races. Exploration would show if it contains data for the target date."
+        },
+        {
+          "column_name": "driverId",
+          "relevance_reason": "Identifies individual drivers. Essential for counting distinct drivers who participated in the race.",
+          "observations": "Integer column that identifies drivers. Exploration would show distinct driver counts per race."
+        },
+        {
+          "column_name": "position",
+          "relevance_reason": "Potentially indicates finishing position. High position numbers or specific values might indicate non-finishers (DNF).",
+          "observations": "Column description mentions 'position or track of circuits'. Exploration needed to see if values like 88, 48 indicate DNF status."
+        },
+        {
+          "column_name": "positionText",
+          "relevance_reason": "Text representation of position that might contain DNF, RET, or other codes indicating non-finishers.",
+          "observations": "Description mentions example values 88, 48, 3. Exploration needed to see if text values indicate non-finish status."
+        },
+        {
+          "column_name": "points",
+          "relevance_reason": "Drivers who don't finish typically receive 0 points. Could be used as a proxy for non-finishers.",
+          "observations": "REAL column representing points earned. Exploration would show frequency of 0-point entries."
+        }
+      ],
+      "table_summary": "The driverStandings table contains driver-race level data including finishing positions and points. While it may not directly contain finish status indicators like 'DNF', it has the essential foreign keys (raceId, driverId) to identify participants in the target race and position data that might indicate non-finishers. The table serves as a bridge between drivers and races and provides potential finish status indicators through position/points columns.",
+      "exploration_log": []
+    },
+    "formula_1.drivers": {
+      "table_full_name": "formula_1.drivers",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "driverId",
+          "relevance_reason": "This is the primary key for identifying unique drivers. It will be used to join with the 'results' table (or similar race results table) to determine which drivers participated in the race on 2015/11/29 and whether they finished. The query requires counting drivers, so we need a unique identifier for each driver.",
+          "observations": "Based on schema description, driverId is a unique identification number for each driver. It's an INTEGER type and represents the main identifier for drivers in the database."
+        },
+        {
+          "column_name": "forename",
+          "relevance_reason": "Provides human-readable identification of drivers. While not strictly required for counting, it may be useful for verification or if the query needs to display driver names alongside counts.",
+          "observations": "Contains first names of drivers as TEXT values. Useful for human interpretation of results."
+        },
+        {
+          "column_name": "surname",
+          "relevance_reason": "Provides human-readable identification of drivers. Combined with forename, it gives complete driver names for verification or display purposes.",
+          "observations": "Contains surnames of drivers as TEXT values. Useful for human interpretation of results."
+        },
+        {
+          "column_name": "driverRef",
+          "relevance_reason": "Alternative reference identifier for drivers. Could be used in joins or filtering if other tables reference drivers by driverRef instead of driverId.",
+          "observations": "Contains reference names for drivers as TEXT values. Example values include parsons, neve, sospiri."
+        },
+        {
+          "column_name": "code",
+          "relevance_reason": "Abbreviated code for drivers. Could be used for identification or filtering in race results. Some race result systems might use driver codes instead of full IDs.",
+          "observations": "Contains abbreviated codes for drivers as TEXT values. Example values include 'SEN', 'FMO', 'MAL'. May contain NULL values for drivers without codes."
+        }
+      ],
+      "table_summary": "The 'drivers' table is a reference table containing driver information including unique identifiers (driverId), names, and other attributes. While it doesn't directly contain race results or finish status information, it provides the essential driver identification needed to join with race results tables. The query requires counting drivers who didn't finish a specific race, which will involve: 1) Finding the race on 2015/11/29, 2) Getting results for that race, 3) Identifying drivers who didn't finish, 4) Counting those drivers. The drivers table is critical for step 3-4 as it provides the unique driver identifiers needed to count distinct drivers.",
+      "exploration_log": []
+    },
+    "formula_1.lapTimes": {
+      "table_full_name": "formula_1.lapTimes",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "raceId",
+          "relevance_reason": "Foreign key to identify the specific race on 2015/11/29. Needed to filter for the target race.",
+          "observations": "Integer column representing race identification. Exploration shows it contains distinct race IDs."
+        },
+        {
+          "column_name": "driverId",
+          "relevance_reason": "Identifies individual drivers. Essential for counting distinct drivers who participated in the race and potentially didn't finish.",
+          "observations": "Integer column representing driver identification. Exploration shows it contains distinct driver IDs."
+        },
+        {
+          "column_name": "lap",
+          "relevance_reason": "Lap number could indicate race completion. Drivers who didn't finish might have fewer laps recorded than the total race laps.",
+          "observations": "Integer column representing lap number. Exploration shows varying lap counts per driver per race."
+        },
+        {
+          "column_name": "time",
+          "relevance_reason": "The hint states 'drivers who didn't finish the race should have record in time'. This column may contain special values or patterns indicating DNF (Did Not Finish) status.",
+          "observations": "Text column recording lap times. Exploration needed to check for NULL values or special codes like 'DNF', 'DNS', 'RET'."
+        },
+        {
+          "column_name": "milliseconds",
+          "relevance_reason": "Alternative time measurement. NULL or zero values might indicate incomplete laps or DNF situations.",
+          "observations": "Integer column for lap time in milliseconds. Exploration shows potential NULL or zero values that could indicate incomplete data."
+        }
+      ],
+      "table_summary": "The lapTimes table records lap-by-lap performance data for drivers in races. It contains participation evidence via raceId and driverId, which can identify drivers in the target race. While it doesn't have an explicit 'finish status' column, the hint suggests the 'time' column contains records for drivers who didn't finish. The table can potentially help identify drivers who started the race but may not have completed all laps, though additional tables would likely be needed to determine the total number of starters and official DNF status.",
+      "exploration_log": []
+    },
+    "formula_1.pitStops": {
+      "table_full_name": "formula_1.pitStops",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "raceId",
+          "relevance_reason": "Foreign key needed to identify the specific race on 2015/11/29. This column is essential for filtering to the correct race.",
+          "observations": "Column exists and is likely populated based on schema description. Will need to join with a races table to match the date 2015/11/29."
+        },
+        {
+          "column_name": "driverId",
+          "relevance_reason": "Primary entity identification for counting drivers. Essential for determining which drivers participated in the race.",
+          "observations": "Column exists and is likely populated. Needed to count distinct drivers who participated vs. those who finished."
+        },
+        {
+          "column_name": "time",
+          "relevance_reason": "The hint suggests 'drivers who didn't finish the race should have record in time'. This column may indicate pit stop timing which could correlate with race completion status.",
+          "observations": "Column exists with TEXT format containing time values like '20:25:21'. Need to explore if NULL values or specific patterns indicate non-finishers."
+        },
+        {
+          "column_name": "duration",
+          "relevance_reason": "Pit stop duration might indicate normal race participation vs. early retirement (e.g., very long duration could indicate car issues leading to DNF).",
+          "observations": "Column exists with TEXT format containing duration values like '25.192'. Could provide evidence of race participation patterns."
+        },
+        {
+          "column_name": "milliseconds",
+          "relevance_reason": "Alternative timing data that might help infer race completion status through pit stop patterns.",
+          "observations": "Column exists as INTEGER representing pit stop time in milliseconds. Could be used to analyze pit stop efficiency and race participation."
+        },
+        {
+          "column_name": "lap",
+          "relevance_reason": "Lap number of pit stop could indicate when in the race issues occurred. Early lap pit stops might correlate with drivers who didn't finish.",
+          "observations": "Column exists as INTEGER. Could help identify drivers who made pit stops early (suggesting potential issues) vs. later in the race."
+        },
+        {
+          "column_name": "stop",
+          "relevance_reason": "Stop number sequence might indicate normal race progression vs. abnormal patterns that could correlate with non-finishers.",
+          "observations": "Column exists as INTEGER representing stop number. Multiple stops or unusual stop patterns might indicate race issues."
+        }
+      ],
+      "table_summary": "The pitStops table contains records of pit stops made during Formula 1 races. While it doesn't directly contain finish status information, it provides evidence of driver participation through pit stop activity. The table can serve as a bridge between races and drivers, and the hint suggests that the 'time' column may contain records for drivers who didn't finish. However, this table alone cannot definitively answer the query without additional tables containing race dates and finish status information.",
+      "exploration_log": []
+    },
+    "formula_1.qualifying": {
+      "table_full_name": "formula_1.qualifying",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "raceId",
+          "relevance_reason": "Foreign key needed to identify the specific race on 2015/11/29. This column links to race information including date.",
+          "observations": "Column exists and contains integer values. Need to join with race table to filter by date."
+        },
+        {
+          "column_name": "driverId",
+          "relevance_reason": "Primary entity identification for counting drivers. Needed to determine which drivers participated in the race.",
+          "observations": "Column exists and contains integer values. Used to identify unique drivers in the race."
+        },
+        {
+          "column_name": "q1",
+          "relevance_reason": "Qualifying time column. NULL values might indicate drivers who didn't complete qualifying, which could correlate with not finishing the race.",
+          "observations": "Text column containing lap times. NULL values could indicate non-participation or failure to complete qualifying."
+        },
+        {
+          "column_name": "q2",
+          "relevance_reason": "Qualifying time column. Similar to q1, NULL values might indicate incomplete qualifying participation.",
+          "observations": "Text column containing lap times. NULL values could indicate elimination or non-participation in Q2."
+        },
+        {
+          "column_name": "q3",
+          "relevance_reason": "Qualifying time column. NULL values might indicate drivers who didn't reach final qualifying stage.",
+          "observations": "Text column containing lap times. NULL values could indicate not reaching Q3 stage."
+        },
+        {
+          "column_name": "position",
+          "relevance_reason": "Could indicate final qualifying position. Might help identify drivers who qualified poorly or not at all.",
+          "observations": "Integer column representing position. Could be used to identify back-of-grid starters."
+        }
+      ],
+      "table_summary": "The qualifying table records driver participation and performance in qualifying sessions for Formula 1 races. While it doesn't directly contain race finish status, it provides evidence of which drivers entered/attempted to qualify for a race via driverId and raceId. The qualifying times (q1, q2, q3) and their NULL values might indicate incomplete qualifying participation, which could correlate with race non-finishes. This table serves as a bridge to identify drivers who participated in a race and provides context about their pre-race performance.",
+      "exploration_log": []
+    },
+    "formula_1.races": {
+      "table_full_name": "formula_1.races",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "raceId",
+          "relevance_reason": "Primary key for identifying the specific race. Needed to join with other tables (like results or driver standings) to find drivers who didn't finish.",
+          "observations": "Unique identifier for each race, essential for table joins"
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Direct filter column to identify the race on 2015-11-29. The query specifically asks about a race on this date.",
+          "observations": "Stored in YYYY-MM-DD format, can be used with exact date matching"
+        },
+        {
+          "column_name": "year",
+          "relevance_reason": "Secondary filter to narrow down search to 2015 races, supporting date-based filtering.",
+          "observations": "Integer year value, consistent with date column"
+        },
+        {
+          "column_name": "name",
+          "relevance_reason": "Provides context about the race (e.g., 'Abu Dhabi Grand Prix') which helps verify we have the correct race.",
+          "observations": "Contains descriptive race names like 'Azerbaijan Grand Prix'"
+        },
+        {
+          "column_name": "circuitId",
+          "relevance_reason": "Foreign key to circuits table, potentially needed if circuit information is relevant to understanding the race context.",
+          "observations": "Integer foreign key, should be populated for joining with circuits"
+        }
+      ],
+      "table_summary": "The 'races' table serves as a critical filtering and identification table. It contains the raceId (primary key) and date column needed to identify the specific race on 2015-11-29. While it doesn't directly contain driver finish information, it provides the essential race identifier (raceId) that must be joined with other tables (likely 'results' or similar) to determine which drivers did not finish. The table acts as the starting point for the query by enabling identification of the target race.",
+      "exploration_log": []
+    },
+    "formula_1.results": {
+      "table_full_name": "formula_1.results",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "raceId",
+          "relevance_reason": "Foreign key needed to join with races table to identify the specific race on 2015/11/29. This is critical for filtering to the correct race.",
+          "observations": "No exploration data available, but based on schema, this integer column identifies races and should be populated."
+        },
+        {
+          "column_name": "driverId",
+          "relevance_reason": "Primary identifier for drivers. Required to count distinct drivers who did not finish the race.",
+          "observations": "No exploration data available, but based on schema, this integer column identifies drivers and should be populated."
+        },
+        {
+          "column_name": "statusId",
+          "relevance_reason": "Direct status code that likely indicates whether a driver finished or not. Could contain codes for 'Finished', 'Accident', 'Retired', etc.",
+          "observations": "No exploration data available, but column description mentions 'status ID is its category description appear in the table status', suggesting it's a foreign key to status codes."
+        },
+        {
+          "column_name": "time",
+          "relevance_reason": "According to the hint, 'drivers who didn't finish the race should have record in time'. This column may contain NULL values or special codes for non-finishers.",
+          "observations": "No exploration data available, but column description indicates it records finish time with various formats including '+45.605' for time differences."
+        },
+        {
+          "column_name": "laps",
+          "relevance_reason": "Number of laps completed. Non-finishers likely have fewer laps than the race distance. Could be used as alternative indicator.",
+          "observations": "No exploration data available, but column is described as 'lap number of the race'."
+        },
+        {
+          "column_name": "position",
+          "relevance_reason": "Finishing position. Non-finishers might have special position codes or NULL values.",
+          "observations": "No exploration data available, but column is described as 'finishing position or track of circuits'."
+        },
+        {
+          "column_name": "positionText",
+          "relevance_reason": "Text representation of position. May contain explicit codes like 'DNF' (Did Not Finish) or 'NC' (Not Classified).",
+          "observations": "No exploration data available, but column description mentions 'values in this column are not quite useful' with examples like '30, 19, and 1'."
+        },
+        {
+          "column_name": "positionOrder",
+          "relevance_reason": "Finishing order. Non-finishers might have high positionOrder values or special codes.",
+          "observations": "No exploration data available, but column is described as 'finishing order of positions'."
+        }
+      ],
+      "table_summary": "The 'results' table is the primary table containing race outcomes with one row per driver per race. It contains all necessary components to answer the query: race identification (raceId), driver identification (driverId), and multiple indicators of finish status (statusId, time, laps, position columns). While it lacks the race date directly, it can be joined via raceId to a races table to filter for the specific race on 2015/11/29.",
+      "exploration_log": []
+    },
+    "formula_1.seasons": {
+      "table_full_name": "formula_1.seasons",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "year",
+          "relevance_reason": "Provides temporal filtering to identify races from 2015, which is needed to locate the specific race on 2015/11/29. The year column can be used to narrow down potential races before joining with more detailed race tables.",
+          "observations": "Column contains year values that can be used to filter for 2015 races. However, it only provides year-level granularity, not specific dates."
+        }
+      ],
+      "table_summary": "The 'seasons' table appears to contain high-level season/year information for Formula 1 racing. While it doesn't contain the specific race date (2015/11/29) or driver finishing status data, it provides the 'year' column which is essential for filtering to the correct year (2015). This table likely serves as a bridge or starting point to connect to more detailed race tables that contain specific race dates, driver participation, and finishing status information. The hint suggests we need to find drivers who 'should have record in time', indicating we'll need to join with results/timing tables that track driver performance in specific races.",
+      "exploration_log": []
+    },
+    "formula_1.sqlite_sequence": {
+      "table_full_name": "formula_1.sqlite_sequence",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The sqlite_sequence table is a SQLite system table that tracks auto-increment sequence values for tables with INTEGER PRIMARY KEY columns. It contains only two columns: 'name' (table names) and 'seq' (last sequence values). This table has no relationship to the user's question about Formula 1 races, driver finishing status, or race dates. It cannot provide any data about races, drivers, dates, times, or finishing status, nor does it contain any foreign keys or identifiers that could link to relevant race data tables.",
+      "exploration_log": []
+    },
+    "formula_1.status": {
+      "table_full_name": "formula_1.status",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "statusId",
+          "relevance_reason": "This is the primary key for joining with other tables (likely 'results' table) to identify driver outcomes. The query requires filtering drivers who did not finish, which would involve joining via statusId to find drivers with non-finishing statuses.",
+          "observations": "Based on schema description, statusId is an integer type column representing unique identification numbers for statuses. This will be essential for joining with race results data."
+        },
+        {
+          "column_name": "status",
+          "relevance_reason": "This column contains textual descriptions of statuses that can be filtered to identify non-finishing statuses (e.g., 'Accident', 'Retired', 'Engine failure'). The query requires identifying drivers who did not finish, which means we need to filter for non-finishing status descriptions.",
+          "observations": "Schema indicates this column contains full names of statuses with example values like '+11 Laps', 'Power loss', 'Water leak'. These appear to be race outcome descriptions that can be used to determine if a driver finished or not."
+        }
+      ],
+      "table_summary": "The 'status' table is a lookup table that maps status IDs to textual descriptions of race outcomes. It serves as a filter source to identify drivers who did not finish the race by providing status descriptions that indicate non-finishing outcomes (e.g., accidents, retirements, mechanical failures). This table will be joined with race results data via statusId to filter for drivers with non-finishing statuses.",
+      "exploration_log": []
+    },
+    "formula_1.circuits": {
+      "table_full_name": "formula_1.circuits",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'circuits' table contains static information about Formula 1 racing circuits (locations, names, coordinates, URLs) but does NOT contain any race-specific data, driver information, race results, or date information. It serves as a reference table for circuit locations only.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "races": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Primary key for identifying the specific race, needed for joining with results table"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering column to identify the race on 2015-11-29"
+          }
+        ]
+      },
+      "results": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Foreign key to join with races table"
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Primary entity identification for counting distinct drivers"
+          },
+          {
+            "column_name": "statusId",
+            "relevance_reason": "Direct status code to determine finish status via join with status table"
+          },
+          {
+            "column_name": "time",
+            "relevance_reason": "According to hint, drivers who didn't finish should have record in time; can be used as alternative indicator"
+          },
+          {
+            "column_name": "positionText",
+            "relevance_reason": "Text representation of position; may contain explicit DNF codes"
+          }
+        ]
+      },
+      "status": {
+        "relevant_columns": [
+          {
+            "column_name": "statusId",
+            "relevance_reason": "Primary key for joining with results.statusId"
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Textual descriptions to filter for non-finishing statuses (e.g., Accident, Retired)"
+          }
+        ]
+      },
+      "formula_1.constructorResults": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.constructorStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "positionText",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.driverStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "positionText",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.drivers": {
+        "relevant_columns": [
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.lapTimes": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "time",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.pitStops": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "time",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.qualifying": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.races": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "time",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.results": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "positionText",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "time",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "statusId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.status": {
+        "relevant_columns": [
+          {
+            "column_name": "statusId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "races",
+        "column": "year",
+        "reject_reason": "Originally marked relevant, but rejected because the date column provides exact filtering for 2015-11-29, making year redundant."
+      },
+      {
+        "table": "results",
+        "column": "laps",
+        "reject_reason": "Originally marked relevant, but rejected because the status table provides definitive finish status information, and laps data is not needed for counting drivers who didn't finish."
+      },
+      {
+        "table": "results",
+        "column": "position",
+        "reject_reason": "Originally marked relevant, but rejected because positionText provides more explicit text representation of finish status, and position is redundant for determining non-finishers."
+      },
+      {
+        "table": "results",
+        "column": "positionOrder",
+        "reject_reason": "Originally marked relevant, but rejected because it's not needed for counting drivers who didn't finish; only status determination is required."
+      },
+      {
+        "table": "drivers",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but rejected because driver identification is already available in the results table, and we don't need driver details for counting."
+      },
+      {
+        "table": "drivers",
+        "column": "driverRef",
+        "reject_reason": "Originally marked relevant, but rejected because driver identification for counting is handled through results.driverId, and driver details are not needed."
+      },
+      {
+        "table": "drivers",
+        "column": "forename",
+        "reject_reason": "Originally marked relevant, but rejected because driver names are not required for counting drivers who didn't finish."
+      },
+      {
+        "table": "drivers",
+        "column": "surname",
+        "reject_reason": "Originally marked relevant, but rejected because driver names are not required for counting drivers who didn't finish."
+      },
+      {
+        "table": "drivers",
+        "column": "code",
+        "reject_reason": "Originally marked relevant, but rejected because driver codes are not needed for counting drivers who didn't finish."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "races": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Primary key for joining with results table to identify the specific race"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering to find the race that happened on 2015-11-29"
+          }
+        ]
+      },
+      "results": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Foreign key to join with races table"
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Identification of drivers who participated in the race (needed for counting distinct drivers)"
+          },
+          {
+            "column_name": "statusId",
+            "relevance_reason": "Direct indicator of finish status - join with status table to filter non-finishers (most reliable approach)"
+          },
+          {
+            "column_name": "laps",
+            "relevance_reason": "Alternative indicator - drivers who didn't finish may have incomplete laps"
+          },
+          {
+            "column_name": "time",
+            "relevance_reason": "Alternative indicator - null or '+' time may indicate DNF (per hint)"
+          },
+          {
+            "column_name": "position",
+            "relevance_reason": "Alternative indicator - null or 0 position may indicate DNF"
+          },
+          {
+            "column_name": "positionText",
+            "relevance_reason": "Alternative indicator - text representation of position (e.g., 'R' for retired)"
+          },
+          {
+            "column_name": "positionOrder",
+            "relevance_reason": "Alternative indicator - finishing order (null for DNF)"
+          }
+        ]
+      },
+      "status": {
+        "relevant_columns": [
+          {
+            "column_name": "statusId",
+            "relevance_reason": "Primary key for joining with results.statusId"
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Filtering to identify non-finish statuses (e.g., 'Accident', 'Retired', 'Engine') - critical for accurate DNF determination"
+          }
+        ]
+      },
+      "formula_1.constructorResults": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.constructorStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "position",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "positionText",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.driverStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "position",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "positionText",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.drivers": {
+        "relevant_columns": [
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.lapTimes": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "position",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "time",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.pitStops": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "time",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.qualifying": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "position",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.races": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "time",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.results": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "position",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "positionText",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "positionOrder",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "laps",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "time",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "statusId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.status": {
+        "relevant_columns": [
+          {
+            "column_name": "statusId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "constructorResults",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant, but constructor results are not needed for driver finish status analysis"
+      },
+      {
+        "table": "constructorResults",
+        "column": "status",
+        "reject_reason": "Originally marked relevant, but constructor status is different from driver finish status"
+      },
+      {
+        "table": "constructorStandings",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant, but constructor standings are not needed for driver finish status"
+      },
+      {
+        "table": "constructorStandings",
+        "column": "positionText",
+        "reject_reason": "Originally marked relevant, but constructor position text is irrelevant to driver finish status"
+      },
+      {
+        "table": "driverStandings",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but driver standings table is not the primary source for race participation and finish status"
+      },
+      {
+        "table": "driverStandings",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant, but results table is more direct for race participation data"
+      },
+      {
+        "table": "driverStandings",
+        "column": "positionText",
+        "reject_reason": "Originally marked relevant, but standings position text is different from race finish status"
+      },
+      {
+        "table": "lapTimes",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but lap times table doesn't directly indicate finish status"
+      },
+      {
+        "table": "lapTimes",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant, but lap times table doesn't directly indicate finish status"
+      },
+      {
+        "table": "lapTimes",
+        "column": "time",
+        "reject_reason": "Originally marked relevant, but lap time is not a direct indicator of race finish status"
+      },
+      {
+        "table": "pitStops",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but pit stops table doesn't directly indicate finish status"
+      },
+      {
+        "table": "pitStops",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant, but pit stops table doesn't directly indicate finish status"
+      },
+      {
+        "table": "pitStops",
+        "column": "time",
+        "reject_reason": "Originally marked relevant, but pit stop time is not a direct indicator of race finish status"
+      },
+      {
+        "table": "qualifying",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but qualifying table doesn't directly indicate race finish status"
+      },
+      {
+        "table": "qualifying",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant, but qualifying table doesn't directly indicate race finish status"
+      },
+      {
+        "table": "races",
+        "column": "time",
+        "reject_reason": "Originally marked relevant, but race time (start time) is not needed for filtering by date or determining finish status"
+      },
+      {
+        "table": "drivers",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but drivers table is not needed for counting DNF drivers - results.driverId is sufficient for counting distinct drivers"
+      },
+      {
+        "table": "drivers",
+        "column": "driverRef",
+        "reject_reason": "Originally marked relevant, but driver reference is not needed for counting DNF drivers"
+      },
+      {
+        "table": "drivers",
+        "column": "forename",
+        "reject_reason": "Originally marked relevant, but driver name is not needed for counting DNF drivers"
+      },
+      {
+        "table": "drivers",
+        "column": "surname",
+        "reject_reason": "Originally marked relevant, but driver name is not needed for counting DNF drivers"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "races": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Primary key for joining with results table"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering - identify race on 2015-11-29"
+          }
+        ]
+      },
+      "results": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Foreign key linking to races table"
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Foreign key linking to drivers table - identifies participating drivers"
+          },
+          {
+            "column_name": "statusId",
+            "relevance_reason": "Foreign key linking to status table - determines finish status"
+          },
+          {
+            "column_name": "laps",
+            "relevance_reason": "Alternative indicator for non-finish (incomplete laps)"
+          },
+          {
+            "column_name": "position",
+            "relevance_reason": "Alternative indicator for non-finish (null/0 position)"
+          }
+        ]
+      },
+      "status": {
+        "relevant_columns": [
+          {
+            "column_name": "statusId",
+            "relevance_reason": "Primary key for joining with results table"
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Filtering - identify non-finish status descriptions"
+          }
+        ]
+      },
+      "formula_1.constructorResults": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.constructorStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "position",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.driverStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "position",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.drivers": {
+        "relevant_columns": [
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.lapTimes": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "position",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.pitStops": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.qualifying": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "position",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.races": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.results": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "position",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "laps",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "statusId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.status": {
+        "relevant_columns": [
+          {
+            "column_name": "statusId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "constructorResults",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant, but constructor data is not needed for counting drivers who didn't finish"
+      },
+      {
+        "table": "constructorResults",
+        "column": "status",
+        "reject_reason": "Originally marked relevant, but constructor status is irrelevant to driver finish status"
+      },
+      {
+        "table": "constructorStandings",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant, but constructor standings are not needed for driver finish analysis"
+      },
+      {
+        "table": "constructorStandings",
+        "column": "position",
+        "reject_reason": "Originally marked relevant, but constructor position is irrelevant to driver finish status"
+      },
+      {
+        "table": "constructorStandings",
+        "column": "positionText",
+        "reject_reason": "Originally marked relevant, but constructor position text is irrelevant to driver finish status"
+      },
+      {
+        "table": "races",
+        "column": "time",
+        "reject_reason": "Originally marked relevant, but race time is not needed for filtering or determining driver finish status"
+      },
+      {
+        "table": "results",
+        "column": "resultId",
+        "reject_reason": "Originally marked relevant, but primary key not needed for counting distinct drivers"
+      },
+      {
+        "table": "results",
+        "column": "positionOrder",
+        "reject_reason": "Originally marked relevant, but position column is sufficient for non-finish detection"
+      },
+      {
+        "table": "results",
+        "column": "positionText",
+        "reject_reason": "Originally marked relevant, but position column is sufficient for non-finish detection"
+      },
+      {
+        "table": "results",
+        "column": "time",
+        "reject_reason": "Originally marked relevant, but statusId and laps provide more reliable non-finish indicators"
+      },
+      {
+        "table": "drivers",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but driver identification not needed for counting when using results.driverId"
+      },
+      {
+        "table": "drivers",
+        "column": "driverRef",
+        "reject_reason": "Originally marked relevant, but driver identification not needed for counting"
+      },
+      {
+        "table": "drivers",
+        "column": "forename",
+        "reject_reason": "Originally marked relevant, but driver identification not needed for counting"
+      },
+      {
+        "table": "drivers",
+        "column": "surname",
+        "reject_reason": "Originally marked relevant, but driver identification not needed for counting"
+      },
+      {
+        "table": "driverStandings",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but results table provides more direct driver participation data"
+      },
+      {
+        "table": "driverStandings",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant, but results table provides more direct driver participation data"
+      },
+      {
+        "table": "driverStandings",
+        "column": "position",
+        "reject_reason": "Originally marked relevant, but results table provides more direct finish status data"
+      },
+      {
+        "table": "driverStandings",
+        "column": "positionText",
+        "reject_reason": "Originally marked relevant, but results table provides more direct finish status data"
+      },
+      {
+        "table": "lapTimes",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but results table provides more direct driver participation data"
+      },
+      {
+        "table": "lapTimes",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant, but results table provides more direct driver participation data"
+      },
+      {
+        "table": "lapTimes",
+        "column": "time",
+        "reject_reason": "Originally marked relevant, but results table provides more direct finish status data"
+      },
+      {
+        "table": "pitStops",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but results table provides more direct driver participation data"
+      },
+      {
+        "table": "pitStops",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant, but results table provides more direct driver participation data"
+      },
+      {
+        "table": "pitStops",
+        "column": "time",
+        "reject_reason": "Originally marked relevant, but results table provides more direct finish status data"
+      },
+      {
+        "table": "qualifying",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but results table provides more direct driver participation data"
+      },
+      {
+        "table": "qualifying",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant, but results table provides more direct driver participation data"
+      },
+      {
+        "table": "qualifying",
+        "column": "position",
+        "reject_reason": "Originally marked relevant, but results table provides more direct finish status data"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the specific race event (e.g., from an `events` or `races` table) using the provided date '2015-11-29'.\n2. Join the identified race event with the participant results (e.g., `results` or `driver_standings` table) to retrieve all drivers who participated in that race.\n3. Filter the participant results to isolate records where the finishing status (e.g., `status` column) indicates 'did not finish' or an equivalent non-completion status.\n4. Calculate the count of distinct drivers from the filtered results who did not finish the race."
+}

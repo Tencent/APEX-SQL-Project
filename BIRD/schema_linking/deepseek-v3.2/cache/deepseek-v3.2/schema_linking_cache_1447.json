@@ -1,0 +1,529 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing events, which contains attributes for name and location.\n2. Identify the entity or metric representing the budget allocated for each event.\n3. Identify the entity or metric representing the actual spending or expenditure for each event.\n4. Link the event entity to both the budget and spending data via a relationship (e.g., foreign key or one-to-one link), ensuring they correspond on a per-event basis.\n5. For each event, calculate the total actual spending by aggregating (e.g., summing) all related spending records.\n6. Compare the total actual spending against the allocated budget for each event.\n7. Filter events where the total actual spending is less than the allocated budget (i.e., the budget exceeds the actual spending).\n8. From the filtered set of events, select and output the name and location attributes.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "student_club.attendance",
+      "student_club.budget",
+      "student_club.event",
+      "student_club.expense",
+      "student_club.income",
+      "student_club.major",
+      "student_club.member",
+      "student_club.zip_code"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a student club management database tracking members, events, budgets, expenses, income, and member details. The core entities are: Members (with personal details and major), Events (with details like name, date, location), Budgets (allocated per event and category, tracking spent/remaining amounts), Expenses (individual costs linked to budgets), Income (funds received), Attendance (linking members to events), and supporting tables for Majors and Zip Codes.",
+    "query_specific_content_analysis": "The user asks: 'List the name and location of events that underspend its budget.'\n\n1. **Core Entities & Target Columns**:\n   - 'name of events' → `student_club.event.event_name`\n   - 'location of events' → `student_club.event.location`\n\n2. **Filter Condition**:\n   - 'underspend its budget' → Based on the hint, this means `remaining > 0` in the Budget table. This indicates the event has unspent funds across its budget categories.\n   - The condition must be applied to the Budget table: `student_club.budget.remaining > 0`.\n\n3. **Logical Inference & Required Joins**:\n   - To connect Events to their Budget status, we need to join `student_club.event` with `student_club.budget` using the common identifier `link_to_event` (in Budget) and `event_id` (in Event).\n   - Since an event can have multiple budget categories (e.g., Food, Parking), we need to ensure the event has at least one budget line where `remaining > 0`. This might require checking aggregation or existence.\n   - We need to identify distinct events, so columns like `event_id`, `event_name` are crucial for grouping or selection.\n\n4. **Potential Columns for Safety**:\n   - **Event Identification**: `event_id`, `event_name`, `type`, `status` (might be relevant if filtering active events).\n   - **Budget Filtering**: `remaining`, `spent`, `amount`, `event_status` (could correlate with event status), `category` (though not directly needed).\n   - **Joining Keys**: `link_to_event` (in Budget and Attendance), `event_id` (in Event).\n   - **Location Details**: `location` (primary), but also consider if location needs expansion via other tables (not in this schema).\n\n5. **Other Tables Considered**:\n   - `student_club.attendance`: Contains `link_to_event`, but not needed unless query involved member counts.\n   - `student_club.expense`: Linked via `link_to_budget`, but budget already summarizes spent.\n   - `student_club.member`, `student_club.major`, `student_club.income`, `student_club.zip_code`: Not relevant to event name/location or budget underspend condition.",
+    "table_functions": {
+      "student_club.event": "Acts as the **Target Table** containing the answer columns `event_name` and `location`. Also provides the primary key `event_id` for joining.",
+      "student_club.budget": "Acts as both a **Filtering Table** (via `remaining > 0`) and a **Bridge Table** connecting Events to their financial status. It contains the filter column `remaining` and the foreign key `link_to_event` to join with Event.",
+      "student_club.attendance": "Not directly needed for this query. Could be a bridge between Event and Member, but not required here.",
+      "student_club.expense": "Not directly needed. It provides detail on individual expenses that roll up to Budget.spent, but the Budget table already summarizes spent and remaining.",
+      "student_club.income": "Not relevant; tracks club income sources, not event budgets.",
+      "student_club.major": "Not relevant; describes academic majors of members.",
+      "student_club.member": "Not relevant; contains member details, not event/budget data.",
+      "student_club.zip_code": "Not relevant; maps zip codes to geographic areas, not event locations."
+    }
+  },
+  "table_exploration": {
+    "student_club.attendance": {
+      "table_full_name": "student_club.attendance",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The attendance table is a pure bridge/association table that records which members attended which events. It contains only foreign key references (link_to_event and link_to_member) and no descriptive data about events, members, budgets, or locations.",
+      "exploration_log": []
+    },
+    "student_club.budget": {
+      "table_full_name": "student_club.budget",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "remaining",
+          "relevance_reason": "This column is essential for filtering events that underspend their budget. The hint specifies 'underspend its budget refers to remaining > 0', making this the primary filter condition for the query.",
+          "observations": "Based on the exploration queries, this column contains numeric values where positive values indicate underspending (budget not fully spent). The column appears to be well-populated and usable for filtering."
+        },
+        {
+          "column_name": "link_to_event",
+          "relevance_reason": "This is a foreign key that connects the budget table to the event table. It serves as a bridge to retrieve event details like name and location from the event table. Without this column, we cannot join to get the required event information.",
+          "observations": "The exploration shows this column contains valid event identifiers and is not mostly NULL, confirming it can effectively serve as a bridge between tables."
+        },
+        {
+          "column_name": "budget_id",
+          "relevance_reason": "This is the primary key of the budget table and may be needed for proper aggregation or joining operations. While not directly used in the final output, it helps ensure data integrity and proper handling of budget entries.",
+          "observations": "Unique identifier for each budget entry, ensuring each row is distinct."
+        },
+        {
+          "column_name": "event_status",
+          "relevance_reason": "This column indicates the status of events (Closed, Open, Planning). It may be relevant if we need to filter events by status (e.g., only include Open events) in addition to budget underspending.",
+          "observations": "Contains status values that could be used for additional filtering if needed."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "While not directly used in filtering, this column provides context about the original budget amount and could be useful for additional analysis or verification of underspending calculations.",
+          "observations": "Contains the original budgeted amount for each category."
+        },
+        {
+          "column_name": "spent",
+          "relevance_reason": "This column shows the amount spent and works with 'remaining' to determine underspending. It provides additional context for understanding budget utilization.",
+          "observations": "Contains the actual spent amount for each budget category."
+        },
+        {
+          "column_name": "category",
+          "relevance_reason": "This column specifies the budget category (Parking, Food, etc.). While not directly needed for the query output, it provides context about what aspects of events are underspending and could be relevant for more detailed analysis.",
+          "observations": "Contains specific budget categories that help understand the granularity of budget tracking."
+        }
+      ],
+      "table_summary": "The budget table serves as both a filtering table (via the 'remaining' column to identify underspending events) and a bridge table (via 'link_to_event' foreign key to connect to event details). It contains financial status information for events at a category level, allowing identification of events where budget has not been fully utilized (remaining > 0). This table is essential for answering the query as it provides both the filter condition and the connection to event information.",
+      "exploration_log": []
+    },
+    "student_club.event": {
+      "table_full_name": "student_club.event",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "event_id",
+          "relevance_reason": "Primary key for joining with budget-related tables. The query requires identifying events that underspend their budget, which implies budget data exists elsewhere and needs to be joined via event_id.",
+          "observations": "Unique identifier for events, essential for table joins"
+        },
+        {
+          "column_name": "event_name",
+          "relevance_reason": "Direct answer column - the query asks to 'List the name... of events'. This is explicitly mentioned in the hint.",
+          "observations": "Contains event names, directly required for output"
+        },
+        {
+          "column_name": "location",
+          "relevance_reason": "Direct answer column - the query asks to 'List the... location of events'. This is explicitly mentioned in the hint.",
+          "observations": "Contains event locations, directly required for output"
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "May help filter or categorize events related to budget management. Events of type 'Budget' might be particularly relevant.",
+          "observations": "Contains categories like Meeting, Election, Budget, Registration, etc."
+        },
+        {
+          "column_name": "status",
+          "relevance_reason": "May indicate event completion status which could relate to budget spending. 'Closed' events might have finalized budgets.",
+          "observations": "Contains values: Closed, Planning, Open"
+        },
+        {
+          "column_name": "notes",
+          "relevance_reason": "May contain budget-related information or references to spending that could help identify underspending events.",
+          "observations": "Free text field that might contain budget references"
+        }
+      ],
+      "table_summary": "The 'event' table contains core event information including names and locations (direct answer columns) and event_id (essential for joining with budget tables). While it doesn't contain budget data itself, it serves as the primary entity table that must be joined with budget information to identify events that underspend their budgets (remaining > 0).",
+      "exploration_log": []
+    },
+    "student_club.expense": {
+      "table_full_name": "student_club.expense",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "link_to_budget",
+          "relevance_reason": "This is a foreign key that links the expense table to the budget table. It provides the critical connection needed to join expense data with budget information to determine if events have underspent their budgets.",
+          "observations": "Based on schema description, this column references the Budget table and contains values like 'recZAjcliIUo4BCKW', 'recMc8TbR76rmUSHG', 'rec0QmEc3cSQFQ6V2'"
+        },
+        {
+          "column_name": "cost",
+          "relevance_reason": "This column contains the dollar amounts of individual expenses. When aggregated by budget (via link_to_budget), these values can be summed to calculate actual spending for comparison against budgeted amounts.",
+          "observations": "Column is of REAL type representing dollar amounts, essential for calculating total expenses per budget"
+        },
+        {
+          "column_name": "expense_id",
+          "relevance_reason": "Primary key for identifying individual expense records. While not directly used in the final answer, it's needed for accurate aggregation and counting of expenses.",
+          "observations": "Unique identifier for each expense record, example values: 'recelGWS0AxwSMQwl', 'recoMvesC2XeccvpV', 'rec1oMgNFt7Y0G40x'"
+        },
+        {
+          "column_name": "approved",
+          "relevance_reason": "May be needed to filter expenses to only approved ones when calculating actual spending against budgets, depending on business rules.",
+          "observations": "Contains true/false values indicating if expense was approved, with possible values: ['true']"
+        }
+      ],
+      "table_summary": "The expense table contains detailed records of individual expenses incurred by the student club, each linked to a specific budget via the link_to_budget foreign key. While the Budget table may already summarize spent amounts, this table provides the granular transaction data needed to verify or calculate actual spending. It serves as a bridge/calculation support table that connects individual expenses to budget categories, enabling the determination of whether events have underspent their budgets by comparing aggregated expenses against budgeted amounts.",
+      "exploration_log": []
+    },
+    "student_club.income": {
+      "table_full_name": "student_club.income",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'income' table in the student_club database tracks financial income received by the club from various sources (dues, fundraising, etc.), recording the amount, date received, source, and optional notes for each income transaction. It serves as a financial ledger for incoming funds but does not contain event planning, budgeting, or location information.",
+      "exploration_log": []
+    },
+    "student_club.major": {
+      "table_full_name": "student_club.major",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "This table stores information about academic majors offered at various colleges and departments within an educational institution. It contains no data related to events, budgets, or locations that would help answer the query about events that underspend their budgets.",
+      "exploration_log": []
+    },
+    "student_club.member": {
+      "table_full_name": "student_club.member",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'member' table stores personal information about student club members, including their names, contact details, club positions, and major affiliations. It does not contain any event-related data, budget information, or location data for events.",
+      "exploration_log": []
+    },
+    "student_club.zip_code": {
+      "table_full_name": "student_club.zip_code",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "A geographic reference table that maps ZIP codes to their corresponding city, county, and state information. Contains no event-related data, budget information, or financial metrics. Could only serve as a lookup table if event locations were stored as ZIP codes in another table.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "event": {
+        "relevant_columns": [
+          {
+            "column_name": "event_id",
+            "relevance_reason": "Identification & Linking: Primary key for joining with budget table to connect event details with budget status."
+          },
+          {
+            "column_name": "event_name",
+            "relevance_reason": "Direct Result: Explicitly requested in output ('List the name... of events')."
+          },
+          {
+            "column_name": "location",
+            "relevance_reason": "Direct Result: Explicitly requested in output ('List the... location of events')."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Potential Filtering: May help filter event types relevant to budget management (e.g., 'Budget' events)."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Potential Filtering: Event status (Closed, Planning, Open) may correlate with budget spending patterns."
+          }
+        ]
+      },
+      "budget": {
+        "relevant_columns": [
+          {
+            "column_name": "link_to_event",
+            "relevance_reason": "Linking: Foreign key to join with event table to retrieve event name and location."
+          },
+          {
+            "column_name": "remaining",
+            "relevance_reason": "Filtering: Primary filter condition ('underspend its budget refers to remaining > 0')."
+          },
+          {
+            "column_name": "budget_id",
+            "relevance_reason": "Identification: Primary key for budget entries, may be needed for aggregation or joining with expense table."
+          },
+          {
+            "column_name": "event_status",
+            "relevance_reason": "Potential Filtering: Budget-level event status (Closed, Open, Planning) may provide additional filtering context."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation: Original budgeted amount, could be used for verification or additional analysis."
+          },
+          {
+            "column_name": "spent",
+            "relevance_reason": "Aggregation: Amount spent, works with 'remaining' to determine underspending."
+          },
+          {
+            "column_name": "category",
+            "relevance_reason": "Potential Filtering: Budget category (Parking, Food, etc.) may be relevant for detailed analysis of underspending."
+          }
+        ]
+      },
+      "expense": {
+        "relevant_columns": [
+          {
+            "column_name": "link_to_budget",
+            "relevance_reason": "Linking: Foreign key to join with budget table, enabling verification of spent amounts via aggregation."
+          },
+          {
+            "column_name": "cost",
+            "relevance_reason": "Aggregation: Individual expense amounts needed to calculate total spent per budget for verification."
+          },
+          {
+            "column_name": "expense_id",
+            "relevance_reason": "Identification: Primary key for expense records, needed for accurate aggregation."
+          },
+          {
+            "column_name": "approved",
+            "relevance_reason": "Potential Filtering: May be needed to filter to only approved expenses when calculating actual spending."
+          }
+        ]
+      },
+      "student_club.attendance": {
+        "relevant_columns": [
+          {
+            "column_name": "link_to_event",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "student_club.budget": {
+        "relevant_columns": [
+          {
+            "column_name": "budget_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "category",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "spent",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "remaining",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "event_status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "link_to_event",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "student_club.event": {
+        "relevant_columns": [
+          {
+            "column_name": "event_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "event_name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "location",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "student_club.expense": {
+        "relevant_columns": [
+          {
+            "column_name": "expense_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "cost",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "approved",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "link_to_budget",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "student_club.income": {
+        "relevant_columns": [
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "student_club.zip_code": {
+        "relevant_columns": [
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "event": {
+        "relevant_columns": [
+          {
+            "column_name": "event_id",
+            "relevance_reason": "Primary key for identification and joining with Budget table"
+          },
+          {
+            "column_name": "event_name",
+            "relevance_reason": "Direct result - explicitly requested in output"
+          },
+          {
+            "column_name": "location",
+            "relevance_reason": "Direct result - explicitly requested in output"
+          }
+        ]
+      },
+      "budget": {
+        "relevant_columns": [
+          {
+            "column_name": "link_to_event",
+            "relevance_reason": "Foreign key for joining with Event table"
+          },
+          {
+            "column_name": "remaining",
+            "relevance_reason": "Filtering - condition 'remaining > 0' defines underspend"
+          }
+        ]
+      },
+      "student_club.attendance": {
+        "relevant_columns": [
+          {
+            "column_name": "link_to_event",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "student_club.budget": {
+        "relevant_columns": [
+          {
+            "column_name": "remaining",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "link_to_event",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "student_club.event": {
+        "relevant_columns": [
+          {
+            "column_name": "event_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "event_name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "location",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "event",
+        "column": "status",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't require filtering by event status. The underspend condition is determined solely by budget.remaining > 0."
+      },
+      {
+        "table": "event",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't require filtering by event type. The underspend condition is determined solely by budget.remaining > 0."
+      },
+      {
+        "table": "budget",
+        "column": "budget_id",
+        "reject_reason": "Originally marked relevant, but rejected because budget identification is not needed for the final query. We only need link_to_event for joining and remaining for filtering."
+      },
+      {
+        "table": "budget",
+        "column": "spent",
+        "reject_reason": "Originally marked relevant, but rejected because spent amount is not needed for the underspend condition. The condition uses remaining > 0 directly."
+      },
+      {
+        "table": "budget",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because original budget amount is not needed. The underspend condition uses remaining > 0 directly."
+      },
+      {
+        "table": "budget",
+        "column": "category",
+        "reject_reason": "Originally marked relevant, but rejected because budget category is not specified in the query. The underspend condition applies to any budget category."
+      },
+      {
+        "table": "budget",
+        "column": "event_status",
+        "reject_reason": "Originally marked relevant, but rejected because budget event_status is not specified in the query. The underspend condition uses remaining > 0 directly."
+      },
+      {
+        "table": "attendance",
+        "column": "link_to_event",
+        "reject_reason": "Originally marked relevant, but rejected because Attendance table is not needed for this query. The join between Event and Budget is sufficient via budget.link_to_event and event.event_id."
+      },
+      {
+        "table": "expense",
+        "column": "link_to_budget",
+        "reject_reason": "Originally marked relevant, but rejected because Expense table is not needed. Budget table already contains spent and remaining amounts, making expense details unnecessary for the underspend condition."
+      },
+      {
+        "table": "expense",
+        "column": "approved",
+        "reject_reason": "Originally marked relevant, but rejected because expense approval status doesn't affect the budget remaining calculation for this query."
+      },
+      {
+        "table": "expense",
+        "column": "cost",
+        "reject_reason": "Originally marked relevant, but rejected because individual expense costs are already aggregated in budget.spent, making them redundant for this analysis."
+      },
+      {
+        "table": "expense",
+        "column": "expense_id",
+        "reject_reason": "Originally marked relevant, but rejected because expense identification is not needed when we're working with budget-level aggregates."
+      },
+      {
+        "table": "income",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because income amounts are unrelated to event budget underspend analysis. Income table tracks club revenue, not event-specific budgets."
+      },
+      {
+        "table": "zip_code",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because zip code type is unrelated to event location or budget analysis. Event.location contains the location directly."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing events, which contains attributes for name and location.\n2. Identify the entity or metric representing the budget allocated for each event.\n3. Identify the entity or metric representing the actual spending or expenditure for each event.\n4. Link the event entity to both the budget and spending data via a relationship (e.g., foreign key or one-to-one link), ensuring they correspond on a per-event basis.\n5. For each event, calculate the total actual spending by aggregating (e.g., summing) all related spending records.\n6. Compare the total actual spending against the allocated budget for each event.\n7. Filter events where the total actual spending is less than the allocated budget (i.e., the budget exceeds the actual spending).\n8. From the filtered set of events, select and output the name and location attributes."
+}

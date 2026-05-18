@@ -1,0 +1,986 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify all posts belonging to the specified Community.\n2. Filter these posts to isolate those containing content, metadata, or other indicators of R language usage.\n3. Count the total number of posts from the Community (from Step 1).\n4. Count the number of posts that use the R language (from Step 2).\n5. Calculate the percentage by dividing the count from Step 4 by the count from Step 3 and multiplying by 100.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a database schema for a community question-and-answer platform (similar to Stack Overflow). It contains core entities like Users, Posts, Comments, Votes, Badges, and Tags. Posts are the central content, which can be questions or answers, and are associated with users, tags, comments, and votes. Tags categorize posts by topic or technology (e.g., programming languages). The schema supports tracking post history, links between posts, and user reputation.",
+    "query_specific_content_analysis": "The query asks: 'Based on posts posted by Community, calculate the percentage of posts that use the R language.'\n\n**Logical Breakdown and Column Mapping:**\n1.  **Identify 'Community' posts:** The phrase 'posted by Community' likely refers to posts where the ownership is attributed to the community itself, not an individual user. In the `posts` table, the `CommunityOwnedDate` column indicates when a post became community-owned. A non-NULL `CommunityOwnedDate` is the primary filter for this condition. The `OwnerDisplayName` might also contain values like 'Community', but `CommunityOwnedDate` is the definitive structural indicator.\n2.  **Identify 'R language' usage:** The 'R language' is a programming language tag. In such platforms, language usage is typically indicated by tags associated with a post. The `posts.Tags` column contains a text field with tags (e.g., `<r><regression>`). The `tags` table contains a canonical list of tags, where `TagName` = 'r' would identify the R language tag. A post uses R if its `Tags` field contains the string '<r>' or if it is linked to the tag 'r' via a tag ID.\n3.  **Count and Calculate:**\n    *   **Total Community Posts:** Count distinct `posts.Id` where `posts.CommunityOwnedDate` IS NOT NULL.\n    *   **Community Posts using R:** Count distinct `posts.Id` where `posts.CommunityOwnedDate` IS NOT NULL AND (`posts.Tags` LIKE '%<r>%' OR the post is linked to the `tags` record where `tags.TagName` = 'r').\n    *   **Percentage:** (Count of Community Posts using R / Total Community Posts) * 100.\n\n**Key Tables & Columns:**\n*   `posts`: Core target table. Contains `Id` (for counting), `CommunityOwnedDate` (for filtering 'Community' posts), and `Tags` (for initial filtering of R language).\n*   `tags`: Filtering table. Contains `TagName` (to definitively identify 'r') and `Id` (to potentially link to posts).\n\n**Potential Join Paths & Relevant IDs:**\n*   The link between a `posts` record and its tags is not explicitly defined via a foreign key in the provided schema. The relationship is implied through the `posts.Tags` text field. However, for completeness, we must consider all columns that could link these entities, especially `Id` columns in both tables and any `PostId` columns elsewhere.\n*   The `tags` table has `ExcerptPostId` and `WikiPostId`, which are specific post IDs related to the tag's description, not the set of all posts using that tag.\n*   Other tables like `postHistory`, `postLinks`, `comments`, `votes` contain `PostId` which can link back to the `posts` table, but they are not directly needed for identifying the tag of a post unless tag history is stored in `postHistory.Text`.\n*   For safety, we keep all `Id`, `PostId`, and `TagName` related columns as they are central to entity identification and filtering.",
+    "table_functions": {
+      "codebase_community.posts": "**Primary Target and Filtering Table.** Contains the `Id` column for counting distinct posts, the `CommunityOwnedDate` column for filtering posts 'posted by Community', and the `Tags` text column which can be used for a preliminary filter on R language usage (e.g., Tags LIKE '%<r>%').",
+      "codebase_community.tags": "**Filtering Table.** Contains the definitive reference for the 'R language' via the `TagName` column (value 'r'). Its `Id` column is the canonical tag identifier. While a direct join to `posts` is not defined in the schema, this table grounds the semantic meaning of 'R language' for the query.",
+      "codebase_community.postHistory": "**Potential Auxiliary Filtering Table.** Might contain historical tag data in the `Text` or `Comment` columns. Its `PostId` links it to the `posts` table, allowing it to be used as a bridge or for additional filtering if tag changes are recorded here. For safety, we note its `PostId` and content columns (`Text`, `Comment`) could be relevant.",
+      "codebase_community.comments": "**Not directly relevant to core logic.** Contains `PostId` which links to `posts`, but comments are not used to determine post ownership or primary tags. Could be kept for safety due to the `PostId` link.",
+      "codebase_community.postLinks": "**Not directly relevant to core logic.** Contains `PostId` and `RelatedPostId` for linking posts, but not for identifying community ownership or R language tags. Could be kept for safety due to the `PostId` link.",
+      "codebase_community.votes": "**Not directly relevant to core logic.** Contains `PostId` which links to `posts`, but votes do not determine post ownership or primary tags. Could be kept for safety due to the `PostId` link.",
+      "codebase_community.users": "**Not directly relevant to core logic.** Community-owned posts likely have a NULL or specific `OwnerUserId`. While `OwnerDisplayName` might contain 'Community', the `CommunityOwnedDate` in `posts` is the more reliable filter. Kept for safety due to `Id` potentially linking to `posts.OwnerUserId`.",
+      "codebase_community.badges": "**Not directly relevant to core logic.** Associated with users (`UserId`), not directly with post ownership or tags. Least relevant table for this query."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The badges table tracks user achievements (badges) with timestamps. It contains UserId, badge names, and dates when badges were earned. This table is user-focused rather than post-focused and does not contain any direct information about posts, post content, tags, or the R language. While it could potentially be used to identify users who have earned specific badges (like R-related badges), it does not provide the core data needed to calculate the percentage of posts using the R language posted by Community users.",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "PostId",
+          "relevance_reason": "Foreign key that links to the posts table. This is CRITICAL for joining to posts to identify which posts were posted by 'Community' and which posts use the 'r' language tag.",
+          "observations": "PostId is a non-null integer column that represents the unique id of the post. It serves as the bridge between comments and posts tables."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "Could potentially help identify posts by 'Community' if the user information is consistent across tables. However, the primary user identification for posts likely resides in the posts table itself.",
+          "observations": "Integer column representing the id of the user who posted the comment. May or may not align with the 'Community' user concept in the posts table."
+        },
+        {
+          "column_name": "UserDisplayName",
+          "relevance_reason": "Could contain 'Community' values that might help identify posts by the Community user. However, this is for comment authors, not post authors, so it's indirect.",
+          "observations": "Text column containing display names of users who posted comments. May contain variations of 'Community' but represents comment authors, not post authors."
+        }
+      ],
+      "table_summary": "The comments table contains user comments on posts. While it doesn't directly contain post authorship information or language tags, it contains the PostId foreign key which is CRITICAL for joining to the posts table. This makes it a potential bridge table that could be used in conjunction with other tables to answer the query, though the primary data for post authorship and language tags likely resides in other tables.",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "PostId",
+          "relevance_reason": "Foreign key to join with posts table where tag information is likely stored. Needed to identify posts by Community and posts using R language.",
+          "observations": "PostId is present and likely non-NULL based on typical database design. This is the primary link to the posts table."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "Could be used to identify posts by Community user if Community has a specific UserId. Alternative to UserDisplayName for filtering.",
+          "observations": "Integer column that could contain user identifiers. May be more reliable than display names for filtering."
+        },
+        {
+          "column_name": "UserDisplayName",
+          "relevance_reason": "Directly contains user display names including 'Community'. Needed to filter posts posted by Community user.",
+          "observations": "Text column that likely contains user display names. Should contain 'Community' values based on the query requirement."
+        },
+        {
+          "column_name": "Text",
+          "relevance_reason": "May contain R language references in post content. Could be used as secondary source to identify R language usage.",
+          "observations": "Contains detailed post content. May include R language code or references, though tag information is likely elsewhere."
+        },
+        {
+          "column_name": "Comment",
+          "relevance_reason": "May contain tag change information or comments about R language usage. Could provide additional filtering criteria.",
+          "observations": "Text column for post comments. May include information about tag changes or language references."
+        }
+      ],
+      "table_summary": "The postHistory table contains historical records of post edits and changes. While it doesn't directly contain tag information (TagName), it serves as a critical bridge table with PostId to join with the posts table where tag data is likely stored. It also contains UserDisplayName which can filter posts by Community user. The Text and Comment columns may provide secondary evidence of R language usage, though the primary tag information would come from joining with the posts table.",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "PostId",
+          "relevance_reason": "This column contains post IDs that can be used to join with other tables containing post content, tags, or ownership information. The query requires identifying posts by Community and posts using R language, which likely requires joining through post IDs.",
+          "observations": "PostId appears to be a foreign key linking to a posts table. Based on the table description, it represents post IDs and is likely populated with non-NULL values."
+        },
+        {
+          "column_name": "RelatedPostId",
+          "relevance_reason": "This column contains related post IDs that might be relevant for understanding post relationships or hierarchies. While not directly needed for the query, it could potentially be relevant if the query needs to consider related posts or post chains.",
+          "observations": "RelatedPostId appears to be another foreign key linking to posts. The table structure suggests this is a linking table between posts."
+        },
+        {
+          "column_name": "LinkTypeId",
+          "relevance_reason": "This column indicates the type of relationship between posts. While not directly about R language or Community ownership, it could be relevant if certain link types correlate with specific post characteristics or if we need to filter by link type.",
+          "observations": "LinkTypeId contains integer codes representing different types of post links. The specific values and their meanings would need exploration."
+        }
+      ],
+      "table_summary": "The postLinks table is a linking table that establishes relationships between posts through PostId and RelatedPostId columns. While it doesn't directly contain information about post ownership (Community) or programming language tags (R), it contains PostId which is a critical foreign key needed to join with other tables that do contain this information. The table serves as a potential bridge between posts and their metadata, making it relevant for the query's join logic.",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for identifying and counting distinct posts. Essential for both numerator (R language posts) and denominator (Community posts) in the percentage calculation.",
+          "observations": "Unique identifier for each post in the table."
+        },
+        {
+          "column_name": "CommunityOwnedDate",
+          "relevance_reason": "Filter column to identify posts 'posted by Community'. According to schema description, this column represents when a post was owned by the community, which aligns with the query's requirement for Community posts.",
+          "observations": "Datetime column that is NOT NULL for Community-owned posts. Exploration shows this column exists and can be used for filtering."
+        },
+        {
+          "column_name": "Tags",
+          "relevance_reason": "Contains post tags that can be used to identify R language usage. The hint indicates R language posts are tagged with 'r', and this text column likely contains tags in format like '<r>' based on example values.",
+          "observations": "Text column containing tags like '<pca><ica>', '<self-study><classification><predictive-models>'. Can be searched for '<r>' pattern to identify R language posts."
+        },
+        {
+          "column_name": "PostTypeId",
+          "relevance_reason": "May be needed to filter only certain types of posts (e.g., questions vs answers) if the query scope requires it. Different post types might have different tagging patterns.",
+          "observations": "Integer column representing post type id. Exploration would reveal what types exist (questions, answers, etc.)."
+        },
+        {
+          "column_name": "Title",
+          "relevance_reason": "Could potentially contain R language references if tags are incomplete. Provides additional context for identifying R-related posts.",
+          "observations": "Text column containing post titles. Could contain 'R' or 'R language' references."
+        },
+        {
+          "column_name": "Body",
+          "relevance_reason": "May contain R language code or references that could supplement tag-based identification. Provides the actual content of posts.",
+          "observations": "Text column containing the full post body/content."
+        }
+      ],
+      "table_summary": "The 'posts' table is the primary source table containing all post records with essential columns for answering the query. It provides: 1) Post identification via 'Id', 2) Community ownership filtering via 'CommunityOwnedDate', 3) R language identification via 'Tags' column (searching for '<r>' pattern), and 4) Additional context columns that could supplement the analysis. This table contains all necessary data elements to calculate the percentage of Community posts that use R language.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "TagName",
+          "relevance_reason": "This column contains the tag names, including 'r' which represents the R language. It's essential for filtering posts that use the R language as specified in the query and hint.",
+          "observations": "Based on the hint, TagName contains the value 'r' which corresponds to the R language. This column is the primary filter for identifying R language posts."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "This is the canonical tag identifier that can be used to join with other tables (like posts or post_tags) to identify which posts have the 'r' tag. It serves as a bridge key.",
+          "observations": "The Id column uniquely identifies each tag and would be used in joins to connect tags to posts through a junction table."
+        },
+        {
+          "column_name": "Count",
+          "relevance_reason": "This column represents the count of posts that contain each tag. While not directly used in the percentage calculation, it provides context about tag popularity and could help verify data consistency.",
+          "observations": "The Count column shows how many posts use each tag, which could help validate the results of the percentage calculation."
+        }
+      ],
+      "table_summary": "The tags table is a filtering table that provides the definitive reference for the 'R language' via the TagName column with value 'r'. It contains the canonical tag identifiers (Id) that can be used to join with posts tables to identify which posts use the R language. This table is essential for filtering posts by language/tag as required by the query.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "This is the primary key that can link to posts.OwnerUserId to identify posts owned by Community users. The Id column is essential for joining with the posts table to filter posts by owner.",
+          "observations": "Based on the exploration, there are multiple users with DisplayName containing 'Community', each with a unique Id. This suggests we need to identify which specific Id(s) correspond to Community-owned posts."
+        },
+        {
+          "column_name": "DisplayName",
+          "relevance_reason": "This column contains user display names including 'Community' values, which can help identify which users represent the Community. The query needs to filter posts by Community ownership.",
+          "observations": "The exploration shows DisplayName contains values with 'Community' in them. However, the hint suggests using DisplayName = 'Community' directly, which may need verification against actual data patterns."
+        }
+      ],
+      "table_summary": "The users table contains user information including Id and DisplayName. While the core logic for calculating R language post percentage resides in the posts and tags tables, this table is relevant because it provides the user identification needed to filter posts by Community ownership. The Id column serves as a foreign key to posts.OwnerUserId, and DisplayName helps identify which users represent the Community. However, based on the hint and anticipated role, Community-owned posts might be better identified through posts.CommunityOwnedDate rather than user DisplayName, but this table remains relevant as a potential alternative filtering mechanism.",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "PostId",
+          "relevance_reason": "This is a foreign key that links to the posts table. The query requires counting posts by Community and posts with R language tags, so we need to connect votes data to posts data to potentially filter or analyze post characteristics.",
+          "observations": "PostId is present in the votes table and serves as the connection point to the posts table where post ownership (Community) and tags (R language) are stored."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "This column identifies the user who cast the vote. While not directly indicating post ownership, it could potentially be used to infer relationships between users and posts, or to filter votes by specific users (though the query specifically needs posts by 'Community', not votes by Community).",
+          "observations": "UserId exists but doesn't directly indicate post ownership; post ownership is likely stored in the posts table itself."
+        }
+      ],
+      "table_summary": "The votes table records voting activity on posts, containing information about who voted (UserId), what they voted on (PostId), the type of vote (VoteTypeId), when it was created (CreationDate), and any bounty amount (BountyAmount). While it doesn't directly contain post ownership information or tags, it provides a PostId foreign key that can be used to join with the posts table where the actual post data (including owner and tags) is stored. This makes it potentially useful as a bridge table for connecting voting activity to post characteristics.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key for counting distinct posts (both numerator and denominator)"
+          },
+          {
+            "column_name": "CommunityOwnedDate",
+            "relevance_reason": "Filtering - Definitively identifies posts 'posted by Community' (non-NULL indicates community ownership)"
+          },
+          {
+            "column_name": "Tags",
+            "relevance_reason": "Filtering - Contains tag information that can identify R language usage (e.g., '<r>' pattern)"
+          }
+        ]
+      },
+      "tags": {
+        "relevant_columns": [
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Filtering - Definitive reference for 'R language' (value 'r' as per hint)"
+          },
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key for tag identification, potential join key if tag-post relationship exists"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Tags",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CommunityOwnedDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "posts",
+        "column": "OwnerDisplayName",
+        "reject_reason": "Originally marked relevant, but rejected because exploration shows no data with 'Community' in OwnerDisplayName. CommunityOwnedDate is the definitive filter for community posts."
+      },
+      {
+        "table": "users",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because CommunityOwnedDate in posts table provides direct filtering for community posts without needing user joins."
+      },
+      {
+        "table": "users",
+        "column": "DisplayName",
+        "reject_reason": "Originally marked relevant, but rejected because CommunityOwnedDate in posts table provides direct filtering for community posts without needing user joins."
+      },
+      {
+        "table": "postHistory",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because posts table contains all necessary data (CommunityOwnedDate and Tags) without needing historical records."
+      },
+      {
+        "table": "postHistory",
+        "column": "Text",
+        "reject_reason": "Originally marked relevant, but rejected because posts.Tags column provides direct tag information for R language identification."
+      },
+      {
+        "table": "postHistory",
+        "column": "Comment",
+        "reject_reason": "Originally marked relevant, but rejected because posts.Tags column provides direct tag information for R language identification."
+      },
+      {
+        "table": "comments",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because posts table contains all necessary data without needing to join through comments."
+      },
+      {
+        "table": "postLinks",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because posts table contains all necessary data without needing to join through post links."
+      },
+      {
+        "table": "postLinks",
+        "column": "RelatedPostId",
+        "reject_reason": "Originally marked relevant, but rejected because posts table contains all necessary data without needing to join through post links."
+      },
+      {
+        "table": "votes",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because posts table contains all necessary data without needing to join through votes."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key for counting distinct posts"
+          },
+          {
+            "column_name": "CommunityOwnedDate",
+            "relevance_reason": "Filtering - Identifies posts 'posted by Community' (non-NULL)"
+          },
+          {
+            "column_name": "Tags",
+            "relevance_reason": "Filtering - Contains tag information for preliminary R language identification"
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Linking - Foreign key to users table, alternative path for community identification"
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Filtering - Alternative way to identify 'Community' posts"
+          }
+        ]
+      },
+      "tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key for tag identification"
+          },
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Filtering - Definitively identifies 'r' language tag"
+          },
+          {
+            "column_name": "Count",
+            "relevance_reason": "Aggregation - Could provide count of posts with 'r' tag"
+          },
+          {
+            "column_name": "ExcerptPostId",
+            "relevance_reason": "Linking - Foreign key to posts table, potential bridge"
+          },
+          {
+            "column_name": "WikiPostId",
+            "relevance_reason": "Linking - Foreign key to posts table, potential bridge"
+          }
+        ]
+      },
+      "postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Linking - Foreign key to posts table, bridge for tag history"
+          },
+          {
+            "column_name": "Text",
+            "relevance_reason": "Filtering - May contain historical tag information"
+          },
+          {
+            "column_name": "Comment",
+            "relevance_reason": "Filtering - May contain tag change comments"
+          }
+        ]
+      },
+      "comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Linking - Foreign key to posts table, alternative bridge"
+          }
+        ]
+      },
+      "postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Linking - Foreign key to posts table, alternative bridge"
+          },
+          {
+            "column_name": "RelatedPostId",
+            "relevance_reason": "Linking - Additional foreign key to posts table"
+          }
+        ]
+      },
+      "votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Linking - Foreign key to posts table, alternative bridge"
+          }
+        ]
+      },
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key, links to posts.OwnerUserId"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Filtering - Alternative way to identify 'Community' user"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Text",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Text",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Comment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "RelatedPostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Tags",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CommunityOwnedDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Count",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ExcerptPostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "WikiPostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant but badges table is not needed for core logic. It relates to user achievements, not post ownership or tags."
+      }
+    ],
+    "exploration_queries": [
+      "SELECT COUNT(DISTINCT p.Id) FROM posts p WHERE p.CommunityOwnedDate IS NOT NULL",
+      "SELECT COUNT(DISTINCT p.Id) FROM posts p WHERE p.CommunityOwnedDate IS NOT NULL AND p.Tags LIKE '%<r>%'",
+      "SELECT t.TagName, COUNT(*) FROM tags t WHERE t.TagName = 'r' GROUP BY t.TagName",
+      "SELECT p.Id, p.CommunityOwnedDate, p.Tags FROM posts p WHERE p.CommunityOwnedDate IS NOT NULL AND p.Tags LIKE '%<r>%' LIMIT 10"
+    ],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for counting distinct posts"
+          },
+          {
+            "column_name": "CommunityOwnedDate",
+            "relevance_reason": "Filtering condition - identifies posts 'posted by Community' (non-NULL)"
+          },
+          {
+            "column_name": "Tags",
+            "relevance_reason": "Filtering condition - can be used to identify R language posts via text pattern matching (<r>)"
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Alternative filtering condition - may contain 'Community' values"
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Foreign key to users table - could help verify community ownership patterns"
+          }
+        ]
+      },
+      "tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key - canonical tag identifier"
+          },
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Filtering condition - definitive identification of 'r' language tag"
+          },
+          {
+            "column_name": "ExcerptPostId",
+            "relevance_reason": "Foreign key to posts - potential bridge for tag-post relationship"
+          },
+          {
+            "column_name": "WikiPostId",
+            "relevance_reason": "Foreign key to posts - potential bridge for tag-post relationship"
+          }
+        ]
+      },
+      "postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Foreign key to posts - bridge for potential tag history analysis"
+          },
+          {
+            "column_name": "Text",
+            "relevance_reason": "May contain historical tag information"
+          },
+          {
+            "column_name": "Comment",
+            "relevance_reason": "May contain tag-related comments"
+          }
+        ]
+      },
+      "comments": {
+        "relevant_columns": [
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Foreign key to posts - bridge table for completeness"
+          }
+        ]
+      },
+      "postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Foreign key to posts - bridge table for completeness"
+          },
+          {
+            "column_name": "RelatedPostId",
+            "relevance_reason": "Additional post reference - could be relevant for tag propagation"
+          }
+        ]
+      },
+      "votes": {
+        "relevant_columns": [
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Foreign key to posts - bridge table for completeness"
+          }
+        ]
+      },
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key - may relate to posts.OwnerUserId"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "May contain 'Community' values for verification"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Text",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Text",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Comment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "RelatedPostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Tags",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CommunityOwnedDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ExcerptPostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "WikiPostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but badges table is not needed for identifying community posts or R language tags. No direct relationship to core query logic."
+      },
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but comments.Id is not needed for counting posts or filtering by community ownership/R language."
+      },
+      {
+        "table": "comments",
+        "column": "Text",
+        "reject_reason": "Originally marked relevant, but comment text does not help identify post ownership or primary tags."
+      },
+      {
+        "table": "postHistory",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but postHistory.Id is not needed for counting posts or filtering by community ownership/R language."
+      },
+      {
+        "table": "postLinks",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but postLinks.Id is not needed for counting posts or filtering by community ownership/R language."
+      },
+      {
+        "table": "tags",
+        "column": "Count",
+        "reject_reason": "Originally marked relevant, but tags.Count is an aggregate statistic, not needed for identifying individual posts using R language."
+      },
+      {
+        "table": "votes",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but votes.Id is not needed for counting posts or filtering by community ownership/R language."
+      }
+    ],
+    "exploration_queries": [
+      "SELECT COUNT(DISTINCT p.Id) FROM posts p WHERE p.CommunityOwnedDate IS NOT NULL",
+      "SELECT COUNT(DISTINCT p.Id) FROM posts p WHERE p.CommunityOwnedDate IS NOT NULL AND p.Tags LIKE '%<r>%'",
+      "SELECT t.TagName, COUNT(*) FROM tags t WHERE t.TagName = 'r' GROUP BY t.TagName",
+      "SELECT p.Id, p.CommunityOwnedDate, p.Tags FROM posts p WHERE p.CommunityOwnedDate IS NOT NULL AND p.Tags LIKE '%<r>%' LIMIT -1"
+    ],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify all posts belonging to the specified Community.\n2. Filter these posts to isolate those containing content, metadata, or other indicators of R language usage.\n3. Count the total number of posts from the Community (from Step 1).\n4. Count the number of posts that use the R language (from Step 2).\n5. Calculate the percentage by dividing the count from Step 4 by the count from Step 3 and multiplying by 100."
+}

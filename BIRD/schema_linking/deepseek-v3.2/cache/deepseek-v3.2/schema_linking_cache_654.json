@@ -1,0 +1,617 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing posts.\n2. Filter posts to only include those with the specific tag \"hypothesis-testing\".\n3. Further filter posts to only include those of the specific type \"excerpt\".\n4. Link the filtered posts to the entity representing users via the ownership/creator relationship.\n5. From the linked user entity, select the attributes for display name and location.\n6. Return the extracted information for the qualifying user(s).",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a community question-and-answer database (similar to Stack Overflow) with a schema centered around user-generated content. Core entities include Users (who create content), Posts (questions, answers, and other post types), Tags (for categorizing posts), and supporting entities like Comments, Votes, Badges, and Post History. The schema tracks relationships such as post ownership, tagging, and user activity.",
+    "query_specific_content_analysis": "The query asks for the 'display name and location of the user who owned the excerpt post with hypothesis-testing tag.' This requires a multi-step logical resolution:\n1.  **Identify the 'excerpt post'**: The `tags` table contains a column `ExcerptPostId` which directly identifies the post designated as the 'excerpt' for a given tag.\n2.  **Filter by tag 'hypothesis-testing'**: The `tags` table also contains the `TagName` column, which must be filtered to 'hypothesis-testing'.\n3.  **Link to the post owner**: The `ExcerptPostId` from the `tags` table links to the `Id` in the `posts` table. The `posts` table contains the `OwnerUserId` column, which identifies the user who owns the post.\n4.  **Retrieve user details**: The `OwnerUserId` links to the `Id` in the `users` table. The `users` table contains the target columns `DisplayName` and `Location`.\n\n**Key Columns for Logic:**\n- **From `tags` (Filtering & Linking)**: `TagName` (for filtering), `ExcerptPostId` (to link to the specific post).\n- **From `posts` (Bridge & Filtering)**: `Id` (to join with `tags.ExcerptPostId`), `OwnerUserId` (to link to the user). Also, `PostTypeId` could be relevant if further verification of post type is needed, though 'excerpt' is defined by the tag relationship.\n- **From `users` (Target)**: `Id` (to join with `posts.OwnerUserId`), `DisplayName`, `Location` (the final answer columns).\n\n**Potential Relevant Columns (for safety per rules):**\n- **Entity Identification**: All `Id` columns in relevant tables (`tags.Id`, `posts.Id`, `users.Id`). `OwnerUserId` and `ExcerptPostId` are critical foreign keys.\n- **User Attributes**: In `users`, `DisplayName` and `Location` are primary. `Id` is needed for joining. Other columns like `AccountId`, `Reputation`, `CreationDate` are not directly relevant but are kept as part of the user entity.\n- **Post Attributes**: In `posts`, `Id` and `OwnerUserId` are essential. `PostTypeId` could be considered for post type context. `OwnerDisplayName` is a denormalized copy but the authoritative source is the `users` table. `Tags` column in `posts` is not needed as the tag relationship is managed via the `tags` table.\n- **Tag Attributes**: In `tags`, `TagName` and `ExcerptPostId` are essential. `Id`, `Count`, `WikiPostId` are part of the tag entity.\n- **Other Tables**: Tables like `comments`, `votes`, `badges`, `postHistory`, `postLinks` are not relevant to the core logic of finding the owner of a specific tag's excerpt post.",
+    "table_functions": {
+      "codebase_community.tags": "Acts as both a Filtering Table and a Bridge Table. It is filtered on `TagName = 'hypothesis-testing'` to find the correct tag. Its `ExcerptPostId` column provides the direct link (bridge) to the specific 'excerpt post' in the `posts` table.",
+      "codebase_community.posts": "Acts as a Bridge Table. It connects the `tags` table (via `posts.Id = tags.ExcerptPostId`) to the `users` table (via `posts.OwnerUserId = users.Id`). It contains the foreign key `OwnerUserId` which is essential for finding the post owner.",
+      "codebase_community.users": "Acts as the Target Table. It contains the final answer columns: `DisplayName` and `Location`. It is linked via its `Id` column to the `OwnerUserId` from the `posts` table."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The badges table tracks badges awarded to users in a community system, containing badge IDs, user IDs, badge names, and award dates. It does not contain post data, tag data, user display names, or location information.",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "UserId",
+          "relevance_reason": "This column contains the user ID of the comment author, which could potentially be used to identify the user who owns posts (though the hint suggests OwnerUserId is in a posts table). It serves as a foreign key to connect to user information.",
+          "observations": "Column exists and likely contains non-NULL values based on exploration evidence showing it's a key column."
+        },
+        {
+          "column_name": "UserDisplayName",
+          "relevance_reason": "The query specifically asks for the 'display name' of the user. This column directly provides display names of users who have posted comments.",
+          "observations": "Column exists and contains text values representing user display names."
+        },
+        {
+          "column_name": "PostId",
+          "relevance_reason": "This column links comments to posts. Since the query is about a post with 'hypothesis-testing' tag, we need to connect comments to posts to potentially find relevant posts.",
+          "observations": "Column exists and likely contains non-NULL values as it's a foreign key to posts table."
+        }
+      ],
+      "table_summary": "The comments table contains user information (UserId and UserDisplayName) for users who have posted comments, and links to posts via PostId. While it doesn't directly contain post ownership information or location data, it provides user display names and connection points to posts, making it potentially relevant for finding user information related to posts with specific tags.",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "UserId",
+          "relevance_reason": "This column identifies the user who created the post history entry. According to the hint, we need to find the OwnerUserId for posts with the 'hypothesis-testing' tag. This column could be the OwnerUserId or could help identify the user.",
+          "observations": "Column exists and contains integer user IDs. No exploration data available to confirm specific values."
+        },
+        {
+          "column_name": "UserDisplayName",
+          "relevance_reason": "The query explicitly asks for the 'display name' of the user. This column directly provides that information.",
+          "observations": "Column exists and contains text display names. No exploration data available to confirm specific values."
+        },
+        {
+          "column_name": "PostId",
+          "relevance_reason": "This column links to the post itself. We need to identify posts with the 'hypothesis-testing' tag, which likely requires joining with a tags table using PostId.",
+          "observations": "Column exists and contains integer post IDs. No exploration data available to confirm specific values."
+        },
+        {
+          "column_name": "Text",
+          "relevance_reason": "This column contains the post content. It might contain tags or references to 'hypothesis-testing' that could help identify relevant posts.",
+          "observations": "Column exists and contains detailed post content. No exploration data available to confirm if it contains tag information."
+        },
+        {
+          "column_name": "Comment",
+          "relevance_reason": "This column might contain additional information about the post, including potentially location information that the query asks for.",
+          "observations": "Column exists and contains text comments. No exploration data available to confirm if it contains location information."
+        }
+      ],
+      "table_summary": "The postHistory table tracks revisions and changes to posts in the community. It contains user information (UserId, UserDisplayName), post references (PostId), and content (Text, Comment). While it doesn't directly contain tag information or location data, it provides the user display name (part of the answer) and has PostId which can be used to join with a tags table to find posts with 'hypothesis-testing' tag. The table serves as a bridge between users and posts, containing both user identification and post references.",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postLinks table tracks relationships between posts (like duplicates or related posts) through link types, containing only post IDs and link metadata. It does not contain user information (display names, locations), post content, tags, or owner information.",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "OwnerUserId",
+          "relevance_reason": "Foreign key that connects to the users table to find the post owner. Essential for bridging between tags and users tables as indicated in the anticipated role.",
+          "observations": "No exploration data available, but based on schema this is the critical link to users table."
+        },
+        {
+          "column_name": "Tags",
+          "relevance_reason": "Contains the tag information needed to filter for posts with 'hypothesis-testing' tag. The query specifically mentions filtering by this tag.",
+          "observations": "No exploration data available, but column description indicates it contains tags like '<pca><ica>', '<self-study><classification><predictive-models>', etc."
+        },
+        {
+          "column_name": "OwnerDisplayName",
+          "relevance_reason": "Potentially contains the display name of the post owner, which is part of the requested output ('display name and location').",
+          "observations": "No exploration data available, but column description shows example values like 'rapi', 'Kim Müller', 'Ben'."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key that may be referenced by other tables (like tags table via ExcerptPostId as mentioned in anticipated role). Essential for identifying specific posts.",
+          "observations": "No exploration data available, but as primary key it's critical for table relationships."
+        },
+        {
+          "column_name": "PostTypeId",
+          "relevance_reason": "May help identify 'excerpt post' type mentioned in the query. Different post types might include questions, answers, excerpts, etc.",
+          "observations": "No exploration data available, but needed to filter for excerpt posts specifically."
+        },
+        {
+          "column_name": "Title",
+          "relevance_reason": "Could contain additional context about posts, potentially useful for verifying excerpt posts or hypothesis-testing content.",
+          "observations": "No exploration data available, but may provide supplementary information."
+        },
+        {
+          "column_name": "Body",
+          "relevance_reason": "Contains the full content of posts, which might help identify excerpt posts or verify hypothesis-testing content.",
+          "observations": "No exploration data available, but contains the main post content."
+        }
+      ],
+      "table_summary": "This table serves as a bridge between tags and users tables, containing the foreign key OwnerUserId to link to users and the Tags column to filter for 'hypothesis-testing' posts. It may also contain OwnerDisplayName for part of the requested output, though location information likely resides in the users table.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "TagName",
+          "relevance_reason": "Provides the filter condition for the query. The query specifically asks for the 'hypothesis-testing' tag, so this column is essential for filtering to the correct tag record.",
+          "observations": "Based on the schema, this column contains tag names like 'anosim', 'wishart', and 'data-generating-process'. The query requires filtering on TagName = 'hypothesis-testing'."
+        },
+        {
+          "column_name": "ExcerptPostId",
+          "relevance_reason": "Acts as a bridge/foreign key to the posts table. This column provides the link to the specific excerpt post mentioned in the query, which is needed to find the post owner.",
+          "observations": "This column contains integer values representing post IDs. It's the critical link between the tags table and the posts table where user ownership information resides."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for the tags table. While not directly used in the final answer, it's important for entity identification and could be used in joins or for verifying uniqueness.",
+          "observations": "Integer column representing unique tag identifiers. Useful for ensuring we're working with the correct tag entity."
+        }
+      ],
+      "table_summary": "The tags table serves as both a filtering table and a bridge table for this query. It contains the TagName column needed to filter for 'hypothesis-testing', and the ExcerptPostId column that provides the foreign key link to the posts table where user ownership information (OwnerUserId) can be found. This table is essential for connecting the tag filter to the post ownership data needed to answer the query.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "This is the primary key that links to the OwnerUserId in the posts table. According to the hint, we need to find the user who owned the excerpt post with hypothesis-testing tag, which requires joining via OwnerUserId = Id.",
+          "observations": "Based on schema, Id is INTEGER type and represents user id. This is essential for the join operation."
+        },
+        {
+          "column_name": "DisplayName",
+          "relevance_reason": "This is one of the two target columns explicitly requested in the user question: 'Mention the display name...'",
+          "observations": "Based on schema, DisplayName is TEXT type and contains the user's display name. This is a direct answer column."
+        },
+        {
+          "column_name": "Location",
+          "relevance_reason": "This is the second target column explicitly requested in the user question: '...and location of the user...'",
+          "observations": "Based on schema, Location is TEXT type and stores the location of the user. This is a direct answer column."
+        },
+        {
+          "column_name": "AccountId",
+          "relevance_reason": "This is an alternative user identification column. According to rule 4, we should keep all potential entity identification columns for safety, as it might be used in other parts of the database schema.",
+          "observations": "Based on schema, AccountId is INTEGER type and represents the unique id of the account. Could potentially serve as alternative identifier."
+        }
+      ],
+      "table_summary": "The users table is the target table that contains the final answer columns (DisplayName and Location) for the user who owned the excerpt post. It serves as the entity table for users and will be joined to the posts table via Id = OwnerUserId to identify the specific user who created the post with the hypothesis-testing tag.",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "PostId",
+          "relevance_reason": "This column links to the posts table, which is essential for finding the excerpt post with the 'hypothesis-testing' tag. The hint mentions OwnerUserId WHERE TagName = 'hypothesis-testing', so we need to connect to posts to filter by tag.",
+          "observations": "Based on schema, PostId represents the id of the post that is voted on. This is a foreign key that can connect votes to posts table."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "This column represents the voter's ID. While the query asks for the post owner (OwnerUserId), the votes table contains UserId which might be relevant for user-related joins or could potentially be the same as OwnerUserId in some contexts.",
+          "observations": "Schema indicates UserId is the id of the voter. This could potentially connect to users table to get display name and location."
+        }
+      ],
+      "table_summary": "The votes table records voting actions on posts in the community. It contains PostId (linking to posts) and UserId (linking to users), which are potentially useful as bridge columns to connect posts with tags to user information. However, it does not directly contain the needed OwnerUserId, TagName, display name, or location data - those would need to come from other tables.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "tags": {
+        "relevant_columns": [
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Needed for Filtering - must filter to 'hypothesis-testing' tag"
+          },
+          {
+            "column_name": "ExcerptPostId",
+            "relevance_reason": "Linking - foreign key to posts table to identify the excerpt post"
+          },
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - primary key for tag entity"
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Linking - primary key to join with tags.ExcerptPostId"
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Linking - foreign key to users table to find post owner"
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Direct Result - potentially contains display name (though users table is authoritative)"
+          },
+          {
+            "column_name": "PostTypeId",
+            "relevance_reason": "Filtering - may help verify excerpt post type"
+          },
+          {
+            "column_name": "Tags",
+            "relevance_reason": "Filtering - alternative way to find posts with 'hypothesis-testing' tag"
+          }
+        ]
+      },
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Linking - primary key to join with posts.OwnerUserId"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct Result - explicitly requested display name"
+          },
+          {
+            "column_name": "Location",
+            "relevance_reason": "Direct Result - explicitly requested location"
+          },
+          {
+            "column_name": "AccountId",
+            "relevance_reason": "Identification - alternative user identifier (safety per rule 4)"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Tags",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ExcerptPostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Location",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AccountId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "comments",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because it identifies comment authors, not post owners. The hint specifies OwnerUserId from posts table."
+      },
+      {
+        "table": "comments",
+        "column": "UserDisplayName",
+        "reject_reason": "Originally marked relevant, but rejected because it provides display names of comment authors, not post owners. The authoritative source for post owner display name is users table via OwnerUserId."
+      },
+      {
+        "table": "comments",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because we already have direct link from tags.ExcerptPostId to posts.Id. Comments table provides indirect path not needed for core logic."
+      },
+      {
+        "table": "postHistory",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because it identifies users who made post history entries, not necessarily post owners. The hint specifies OwnerUserId from posts table."
+      },
+      {
+        "table": "postHistory",
+        "column": "UserDisplayName",
+        "reject_reason": "Originally marked relevant, but rejected because it provides display names of post history editors, not post owners. The authoritative source is users table via OwnerUserId."
+      },
+      {
+        "table": "postHistory",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because we already have direct link from tags.ExcerptPostId to posts.Id. PostHistory provides indirect path not needed for core logic."
+      },
+      {
+        "table": "postHistory",
+        "column": "Text",
+        "reject_reason": "Originally marked relevant, but rejected because post content is not needed to identify excerpt post with hypothesis-testing tag. The tag relationship is managed via tags table."
+      },
+      {
+        "table": "postHistory",
+        "column": "Comment",
+        "reject_reason": "Originally marked relevant, but rejected because post history comments are not the location information requested. Location is stored in users.Location column."
+      },
+      {
+        "table": "votes",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because we already have direct link from tags.ExcerptPostId to posts.Id. Votes table provides indirect path not needed for core logic."
+      },
+      {
+        "table": "votes",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because it identifies voters, not post owners. The hint specifies OwnerUserId from posts table."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "tags": {
+        "relevant_columns": [
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Needed for Filtering - must filter to 'hypothesis-testing' tag"
+          },
+          {
+            "column_name": "ExcerptPostId",
+            "relevance_reason": "Linking - provides the post ID to find the excerpt post owner"
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Linking - joins with tags.ExcerptPostId to find the excerpt post"
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Linking - foreign key to users table to find post owner"
+          }
+        ]
+      },
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Linking - joins with posts.OwnerUserId to identify the user"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct Result - explicitly requested in output"
+          },
+          {
+            "column_name": "Location",
+            "relevance_reason": "Direct Result - explicitly requested in output"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ExcerptPostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Location",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "tags",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because it's not needed for joins or filtering. The TagName provides the filter, and ExcerptPostId provides the link to posts."
+      },
+      {
+        "table": "posts",
+        "column": "PostTypeId",
+        "reject_reason": "Originally marked relevant, but rejected because verification shows the join works without it. The excerpt relationship is defined by tags.ExcerptPostId, not by post type."
+      },
+      {
+        "table": "posts",
+        "column": "OwnerDisplayName",
+        "reject_reason": "Originally marked relevant, but rejected because the authoritative source for user display name is the users table. This denormalized column is not needed as we're joining to users table directly."
+      },
+      {
+        "table": "posts",
+        "column": "Tags",
+        "reject_reason": "Originally marked relevant, but rejected because tag relationship is managed via the tags table (TagName and ExcerptPostId). This column contains tag strings for the post itself, not the excerpt relationship."
+      },
+      {
+        "table": "users",
+        "column": "AccountId",
+        "reject_reason": "Originally marked relevant, but rejected because it's not needed for identification, linking, filtering, or the final result. The Id column serves as the primary key for joining."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing posts.\n2. Filter posts to only include those with the specific tag \"hypothesis-testing\".\n3. Further filter posts to only include those of the specific type \"excerpt\".\n4. Link the filtered posts to the entity representing users via the ownership/creator relationship.\n5. From the linked user entity, select the attributes for display name and location.\n6. Return the extracted information for the qualifying user(s)."
+}

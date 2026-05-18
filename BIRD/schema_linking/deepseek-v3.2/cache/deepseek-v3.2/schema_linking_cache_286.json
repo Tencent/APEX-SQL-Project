@@ -1,0 +1,328 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the set of all unique chemical compound entities in the database.\n2. Filter the set of chemical compounds to isolate those that contain a triple-bond structural feature.\n3. Count the total number of unique chemical compounds from Step 1.\n4. Count the number of filtered compounds (those with a triple-bond) from Step 2.\n5. Calculate the percentage by dividing the count from Step 4 by the count from Step 3 and multiplying by 100.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "toxicology.atom",
+      "toxicology.bond",
+      "toxicology.connected",
+      "toxicology.molecule"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a toxicology database tracking chemical compounds (molecules), their constituent atoms, and the bonds between those atoms. The system has four main tables: 1) 'molecule' stores unique compounds and their carcinogenicity label, 2) 'atom' stores individual atoms within each molecule, 3) 'bond' stores bonds between atoms within molecules, including the bond type, and 4) 'connected' explicitly links specific atoms to specific bonds, serving as a junction table.",
+    "query_specific_content_analysis": "The user asks: 'Among all chemical compounds identified in the database, what percent of compounds form a triple-bond.'\n\n1.  **Core Entities & Intent**: The query concerns 'chemical compounds' (molecules) and the property 'form a triple-bond'. The goal is a percentage: (Number of unique molecules containing at least one triple bond) / (Total number of unique molecules) * 100.\n2.  **Key Terms & Schema Mapping**:\n    *   'Chemical compounds' / 'compounds' maps directly to the `molecule` table. The unique identifier is `molecule_id`.\n    *   'Triple-bond' maps to the `bond_type` column in the `bond` table. The provided hint confirms `bond_type = '#'` identifies a triple bond.\n    *   'Form a triple-bond' implies a molecule must have at least one bond where `bond_type = '#'`. This requires checking the `bond` table.\n3.  **Logical Inference & Required Steps**:\n    a.  **Denominator (Total Compounds)**: Count distinct `molecule_id` from the `molecule` table.\n    b.  **Numerator (Compounds with Triple Bond)**:\n        i.  Identify all bonds where `bond_type = '#'` in the `bond` table.\n        ii. From those bonds, get the distinct `molecule_id` values. This yields the set of molecules containing at least one triple bond.\n        iii. Count the distinct `molecule_id` from step (b.ii).\n    c.  **Calculation & Output**: Compute (Numerator / Denominator) * 100.\n4.  **Identified Columns (All Potential)**:\n    *   For **Molecule Identification & Counting**: `molecule.molecule_id`, `bond.molecule_id`. (Note: `molecule.label` is not needed for counting but is part of the molecule entity).\n    *   For **Bond Type Filtering**: `bond.bond_type`.\n    *   For **Entity Linking (Safety)**: `atom.molecule_id`, `connected.bond_id`, `connected.atom_id`, `connected.atom_id2`. While not strictly necessary for the direct path between `molecule` and `bond`, they are related to the core topic of molecular structure.\n    *   **Other Columns**: `atom.atom_id`, `atom.element`, `bond.bond_id`, `molecule.label` are part of the relevant tables but are not directly used in the filtering or calculation logic for this specific query.",
+    "table_functions": {
+      "toxicology.molecule": "Acts as the primary **Target Table** for identifying all unique chemical compounds. It provides the complete list of `molecule_id` values required to calculate the denominator (total compounds).",
+      "toxicology.bond": "Acts as both a **Filtering Table** and a **Target Table**. It contains the critical `bond_type` column for filtering (`bond_type = '#'`). It also contains the `molecule_id` column, which, after filtering, provides the distinct set of molecules that form a triple bond (the numerator).",
+      "toxicology.atom": "Not directly required for the core calculation logic. It contains `molecule_id`, which is related to the topic, but the bond information needed is more directly accessible via the `bond` table. Its role is peripheral for this query.",
+      "toxicology.connected": "Acts as a **Bridge Table** connecting specific `atom` records to specific `bond` records via `atom_id`, `atom_id2`, and `bond_id`. While the query can be answered by joining `molecule` to `bond` directly on `molecule_id`, this table provides the atomic-level detail of which specific atoms are involved in each bond. It is not strictly necessary for the high-level molecule count but is fundamentally part of the schema's representation of molecular structure."
+    }
+  },
+  "table_exploration": {
+    "toxicology.atom": {
+      "table_full_name": "toxicology.atom",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "molecule_id",
+          "relevance_reason": "This column identifies the chemical compound (molecule) to which each atom belongs. It serves as a foreign key that can link to the bond table to determine which compounds have triple bonds. To calculate 'percent of compounds form a triple-bond', we need to identify distinct compounds and then determine which ones have triple bonds.",
+          "observations": "The molecule_id column follows TRXXX format and appears to be non-NULL based on schema description. It represents the unique identifier for chemical compounds in the database."
+        },
+        {
+          "column_name": "atom_id",
+          "relevance_reason": "This column uniquely identifies individual atoms within compounds. While not directly needed for counting compounds, it may be needed as a bridge to join with the bond table if bonds reference specific atoms. The bond table likely contains atom_id references to identify which atoms are connected by bonds.",
+          "observations": "The atom_id follows TRXXX_i format where i represents the ith atom of molecule TRXXX. This suggests a relationship where bonds would reference these atom identifiers."
+        }
+      ],
+      "table_summary": "The atom table contains information about individual atoms within chemical compounds, including which compound each atom belongs to (molecule_id). While it doesn't directly contain bond information, it provides the essential link between compounds and their constituent atoms, which is necessary to connect to the bond table where triple bond information (# bond_type) is stored. This table is crucial for identifying which compounds exist in the database and for potentially joining with the bond table to determine which compounds have triple bonds.",
+      "exploration_log": []
+    },
+    "toxicology.bond": {
+      "table_full_name": "toxicology.bond",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "bond_type",
+          "relevance_reason": "Contains the critical filter condition for identifying triple bonds. The query specifically asks about compounds that form triple bonds, and this column contains the value '#' which represents triple bonds according to the schema description and hint.",
+          "observations": "From schema: bond_type values are ['#', '=', '-'] where '#' represents triple bond. This directly matches the query's filter requirement."
+        },
+        {
+          "column_name": "molecule_id",
+          "relevance_reason": "Identifies the chemical compounds (molecules) in the database. This column is essential for counting distinct compounds that form triple bonds (numerator) and for determining the total number of distinct compounds in the database (denominator).",
+          "observations": "From schema: identifies the molecule in which the bond appears. Values like TR094, TR475, TR438. This is the entity identifier for chemical compounds."
+        },
+        {
+          "column_name": "bond_id",
+          "relevance_reason": "Unique identifier for bonds. While not directly used in the percentage calculation, it helps understand table granularity (one row per bond) and could be useful for verifying data quality or understanding bond distributions within molecules.",
+          "observations": "From schema: unique id representing bonds with format TRxxx_A1_A2. This confirms the table is at bond-level granularity, not molecule-level."
+        }
+      ],
+      "table_summary": "The bond table contains information about chemical bonds within molecules. It has bond-level granularity (one row per bond) and includes the bond type (single, double, triple) and the molecule identifier. This table is essential for answering the query because it contains both the filter condition (bond_type = '#') and the entity identifier (molecule_id) needed to calculate the percentage of compounds that form triple bonds.",
+      "exploration_log": []
+    },
+    "toxicology.connected": {
+      "table_full_name": "toxicology.connected",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "bond_id",
+          "relevance_reason": "This column contains the bond identifier that can be used to join with the bond table where bond_type information is stored. The hint indicates that triple bonds are identified by bond_type = '#', so we need to connect atoms to bonds to determine bond types.",
+          "observations": "No exploration data available, but based on schema description, bond_id represents bonds between atoms and should be joinable to a bond table."
+        },
+        {
+          "column_name": "atom_id",
+          "relevance_reason": "This column identifies the first atom in a bond. While not directly containing bond_type information, it's part of the atomic-level structure that connects to molecules. May be needed to trace back to molecule-level information.",
+          "observations": "No exploration data available, but based on schema, contains atom identifiers like 'TR242_29', 'TR006_27'."
+        },
+        {
+          "column_name": "atom_id2",
+          "relevance_reason": "This column identifies the second atom in a bond. Similar to atom_id, it's part of the atomic-level structure needed to understand molecular composition and connect to molecule-level information.",
+          "observations": "No exploration data available, but based on schema, contains atom identifiers like 'TR400_3', 'TR403_4'."
+        }
+      ],
+      "table_summary": "The 'connected' table serves as a bridge table that links atoms to bonds, recording which specific atoms are connected by which specific bonds. While it doesn't directly contain bond_type information needed to identify triple bonds (bond_type = '#'), it provides the critical connection between atoms and bonds. This table is essential for joining atom-level information to bond-level information, which is necessary to determine which molecules contain triple bonds. The bond_id column is particularly important as it can be used to join with a bond table that likely contains the bond_type column.",
+      "exploration_log": []
+    },
+    "toxicology.molecule": {
+      "table_full_name": "toxicology.molecule",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "molecule_id",
+          "relevance_reason": "This column provides the unique identifiers for all chemical compounds in the database. It is essential for calculating the denominator (total number of compounds) in the percentage calculation. The query asks 'Among all chemical compounds identified in the database', so we need to count all unique compounds.",
+          "observations": "Based on the schema description, molecule_id contains unique identifiers like TR398, TR158, TR134. The column description confirms these represent molecules/chemical compounds in the toxicology database."
+        }
+      ],
+      "table_summary": "The molecule table serves as the primary entity table for chemical compounds in the toxicology database. It contains unique identifiers (molecule_id) for all chemical compounds, which is essential for determining the total number of compounds (denominator) when calculating the percentage of compounds that form triple bonds. While this table doesn't contain bond information directly, it provides the foundational list of all compounds that must be considered in the analysis.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "molecule": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Identification & Linking: Primary key for chemical compounds. Needed to count total distinct compounds (denominator) and to join with bond table."
+          }
+        ]
+      },
+      "bond": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Linking & Identification: Foreign key to molecule table. Needed to identify which compounds have triple bonds (numerator) and to join with molecule table."
+          },
+          {
+            "column_name": "bond_type",
+            "relevance_reason": "Filtering: Contains the value '#' which identifies triple bonds. Directly required for the filter condition."
+          }
+        ]
+      },
+      "atom": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Linking & Identification: Foreign key to molecule table. Provides alternative path to identify compounds. Could be used to verify molecule existence or as alternative join path."
+          }
+        ]
+      },
+      "connected": {
+        "relevant_columns": [
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Linking: Foreign key to bond table. Provides alternative path to connect atoms to bonds, though not strictly necessary for the direct molecule-bond join."
+          }
+        ]
+      },
+      "toxicology.atom": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.bond": {
+        "relevant_columns": [
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "bond_type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.connected": {
+        "relevant_columns": [
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.molecule": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "molecule",
+        "column": "label",
+        "reject_reason": "Originally marked relevant as part of molecule entity, but not needed for identification, filtering, or calculation. The query only requires molecule_id for counting compounds."
+      },
+      {
+        "table": "bond",
+        "column": "bond_id",
+        "reject_reason": "Originally marked relevant as unique bond identifier, but not needed for counting compounds with triple bonds. The query only requires molecule_id for aggregation and bond_type for filtering."
+      },
+      {
+        "table": "atom",
+        "column": "atom_id",
+        "reject_reason": "Originally marked relevant for atomic-level structure, but not needed for counting compounds at the molecule level. The query operates at molecule granularity."
+      },
+      {
+        "table": "atom",
+        "column": "element",
+        "reject_reason": "Originally marked relevant as part of atom entity, but not needed for identifying triple bonds or counting compounds. The bond_type filter is sufficient."
+      },
+      {
+        "table": "connected",
+        "column": "atom_id",
+        "reject_reason": "Originally marked relevant for atomic connections, but not needed for molecule-level counting. The query can be answered via direct molecule-bond relationship."
+      },
+      {
+        "table": "connected",
+        "column": "atom_id2",
+        "reject_reason": "Originally marked relevant for atomic connections, but not needed for molecule-level counting. Same reasoning as atom_id."
+      }
+    ],
+    "exploration_queries": [
+      "SELECT COUNT(DISTINCT molecule_id) AS total_compounds FROM molecule",
+      "SELECT COUNT(DISTINCT molecule_id) AS compounds_with_triple_bond FROM bond WHERE bond_type = '#'",
+      "SELECT m.molecule_id, b.bond_type FROM molecule m LEFT JOIN bond b ON m.molecule_id = b.molecule_id AND b.bond_type = '#' LIMIT 10"
+    ],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "molecule": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Primary key for unique molecule identification. Needed for counting total compounds (denominator)."
+          }
+        ]
+      },
+      "bond": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Foreign key linking to molecule table. Needed to identify which molecules have triple bonds and for joining."
+          },
+          {
+            "column_name": "bond_type",
+            "relevance_reason": "Filtering column to identify triple bonds (bond_type = '#'). Critical for numerator calculation."
+          }
+        ]
+      },
+      "toxicology.atom": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.bond": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "bond_type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.molecule": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "molecule",
+        "column": "label",
+        "reject_reason": "Originally in candidates list. This column indicates carcinogenicity (+/-) which is not relevant to the query about triple bonds. Not needed for identification, filtering, or calculation."
+      },
+      {
+        "table": "atom",
+        "column": "element",
+        "reject_reason": "Originally in candidates list. While related to molecular structure, the query specifically asks about bond types, not atomic elements. Not needed for filtering or calculation."
+      },
+      {
+        "table": "bond",
+        "column": "bond_id",
+        "reject_reason": "Originally marked relevant. While it's the primary key for bond table, it's not needed for the specific calculation of percentage of molecules with triple bonds. The query only requires molecule_id for counting and bond_type for filtering."
+      },
+      {
+        "table": "connected",
+        "column": "bond_id",
+        "reject_reason": "Originally marked relevant. The connected table provides atomic-level detail about bonds, but the query can be answered directly via the bond table without needing atomic connection details."
+      },
+      {
+        "table": "connected",
+        "column": "atom_id",
+        "reject_reason": "Originally marked relevant. Not needed for high-level molecule count calculation. The query focuses on molecule-level statistics, not atomic connections."
+      },
+      {
+        "table": "connected",
+        "column": "atom_id2",
+        "reject_reason": "Originally marked relevant. Not needed for high-level molecule count calculation. The query focuses on molecule-level statistics, not atomic connections."
+      },
+      {
+        "table": "atom",
+        "column": "molecule_id",
+        "reject_reason": "Originally marked relevant. While it provides an alternative path to molecules, the direct bond-molecule relationship is sufficient and more efficient for this query."
+      },
+      {
+        "table": "atom",
+        "column": "atom_id",
+        "reject_reason": "Originally marked relevant. Not needed for molecule-level counting and percentage calculation."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the set of all unique chemical compound entities in the database.\n2. Filter the set of chemical compounds to isolate those that contain a triple-bond structural feature.\n3. Count the total number of unique chemical compounds from Step 1.\n4. Count the number of filtered compounds (those with a triple-bond) from Step 2.\n5. Calculate the percentage by dividing the count from Step 4 by the count from Step 3 and multiplying by 100."
+}

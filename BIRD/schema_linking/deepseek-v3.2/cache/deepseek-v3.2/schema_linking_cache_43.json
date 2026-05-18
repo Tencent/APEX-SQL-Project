@@ -1,0 +1,724 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity containing student-level subject scores, grouped by school and subject.\n2. For each school, calculate the average score per subject (e.g., average math score, average reading score).\n3. Using the per-subject averages, compute the overall average score across all subjects for each school.\n4. Determine the school with the minimum overall average score across all subjects.\n5. For the identified school, retrieve its pre-calculated average math score from step 2.\n6. Link the school entity to the geographic entity containing location information (e.g., county).\n7. Retrieve the county name associated with the identified school.\n8. Return the average math score and the corresponding county name.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "california_schools.frpm",
+      "california_schools.satscores",
+      "california_schools.schools"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This database contains California school system information across three main tables: 1) FRPM (Free and Reduced-Price Meals) - contains demographic and meal program data, 2) SATScores - contains standardized test performance metrics, and 3) Schools - contains comprehensive school metadata including location, contact, and operational details. The tables can be linked through school identifiers (CDSCode/cds).",
+    "query_specific_content_analysis": "The query asks: 'What is the average math score of the school with the lowest average score for all subjects, and in which county is it located?' This requires: 1) Computing average score for all subjects per school (AvgScrMath + AvgScrRead + AvgScrWrite), 2) Identifying the school with the minimum total average score, 3) Returning that school's AvgScrMath value, and 4) Returning the county where that school is located. Relevant tables: SATScores contains all three average score columns (AvgScrMath, AvgScrRead, AvgScrWrite) and school identification (cds, sname). County information appears in multiple tables: SATScores has cname (county name), FRPM has 'County Name', and Schools has 'County'. Since the query doesn't specify which county source to use, all county-related columns must be considered. School identification requires all ID/Code columns: cds (SATScores), CDSCode (FRPM, Schools), School Code (FRPM), NCESSchool (Schools). The FRPM table contains many demographic columns but no test scores, so it's only relevant for county information if needed as a bridge.",
+    "table_functions": {
+      "california_schools.satscores": "Acts as the PRIMARY TARGET TABLE containing all three average score columns (AvgScrMath, AvgScrRead, AvgScrWrite) needed to compute 'average score for all subjects' and identify the school with the lowest average. Also contains school identification (cds, sname) and county information (cname). Contains filtering columns: cds (school ID), sname (school name), cname (county name).",
+      "california_schools.schools": "Acts as a POTENTIAL BRIDGE/FILTERING TABLE connecting SATScores to county information via CDSCode/cds. Contains school identification (CDSCode, School) and county location ('County' column). Also contains many other school metadata columns that could be relevant for filtering or identification: StatusType, District, City, Zip, Charter, etc. The 'County' column provides alternative county information to SATScores.cname.",
+      "california_schools.frpm": "Acts as a POTENTIAL BRIDGE/FILTERING TABLE containing alternative county information ('County Name') and school identification (CDSCode, School Code, School Name). Contains many demographic and program columns that are NOT relevant to test scores but could be used for filtering if needed: Enrollment columns, meal program columns, grade level columns, charter school columns. The 'County Name' column provides another source of county information."
+    }
+  },
+  "table_exploration": {
+    "california_schools.frpm": {
+      "table_full_name": "california_schools.frpm",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "CDSCode",
+          "relevance_reason": "Primary school identifier that can be used to join with test score tables. The query requires identifying a specific school (the one with lowest average score), and CDSCode provides a unique identifier for each school.",
+          "observations": "Based on schema description, this is the unique identifier for each school in California. Should be present for all schools and can serve as a foreign key to join with test score data."
+        },
+        {
+          "column_name": "School Code",
+          "relevance_reason": "Alternative school identifier that could be used to join with test score tables. Provides another potential linking mechanism between school demographic data and test score data.",
+          "observations": "Schema indicates this represents the unique identifier for each school. Could serve as an alternative or complementary join key to CDSCode."
+        },
+        {
+          "column_name": "School Name",
+          "relevance_reason": "Provides human-readable school identification. While not a join key, it helps verify school identity and could be used in final answer presentation.",
+          "observations": "Contains the name of each school, useful for verification and reporting purposes."
+        },
+        {
+          "column_name": "County Name",
+          "relevance_reason": "CRITICAL - Directly answers part of the query: 'in which county is it located?' This column provides the county location information needed for the answer.",
+          "observations": "Schema shows this contains county names like Tuolumne, Nevada, Alpine. This is the exact data needed to answer the county location part of the query."
+        },
+        {
+          "column_name": "County Code",
+          "relevance_reason": "Alternative county identifier that could be used for filtering or grouping. May be useful if other tables use county codes instead of names.",
+          "observations": "Represents county code of the school district. Could serve as an alternative county identifier."
+        },
+        {
+          "column_name": "District Code",
+          "relevance_reason": "District-level identifier that could be used for additional filtering or grouping if needed.",
+          "observations": "Unique identifier for each school district. May be relevant for district-level analysis."
+        },
+        {
+          "column_name": "District Name",
+          "relevance_reason": "Provides district context which could be relevant for understanding school performance patterns.",
+          "observations": "Name of the school district, useful for contextual information."
+        },
+        {
+          "column_name": "Academic Year",
+          "relevance_reason": "Temporal dimension that could be used to filter to specific years if test score data is also time-based.",
+          "observations": "Indicates the academic year for which data is reported. Important for temporal alignment with test score data."
+        },
+        {
+          "column_name": "School Type",
+          "relevance_reason": "Could be used to filter out special school types (e.g., preschools, opportunity schools) that might not have test scores or should be excluded from analysis.",
+          "observations": "Contains values like 'Preschool', 'Opportunity Schools', 'Junior High Schools (Public)'. Useful for filtering."
+        },
+        {
+          "column_name": "District Type",
+          "relevance_reason": "Could be used to filter by district characteristics (e.g., charter schools vs traditional districts) which might affect test score comparisons.",
+          "observations": "Contains values like 'Unified School District', 'Statewide Benefit Charter', etc. Useful for filtering."
+        },
+        {
+          "column_name": "Charter School (Y/N)",
+          "relevance_reason": "Could be used to filter charter schools separately if they have different testing patterns or reporting requirements.",
+          "observations": "Binary indicator (0/1) for charter school status. Useful for filtering."
+        }
+      ],
+      "table_summary": "This table serves as a BRIDGE/FILTERING table that provides critical school identification (CDSCode, School Code) and location data (County Name) needed to answer the query. While it doesn't contain test scores directly, it has the necessary keys to join with test score tables and provides the county location information required for the answer. The table contains demographic and program data that could be used for filtering (e.g., by school type, district type) but the primary relevance is as a linking table with essential school identifiers and county data.",
+      "exploration_log": []
+    },
+    "california_schools.satscores": {
+      "table_full_name": "california_schools.satscores",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "cds",
+          "relevance_reason": "School identifier needed to uniquely identify schools, especially if there are duplicate school names. Required for accurate identification of the school with the lowest average score.",
+          "observations": "Primary key for school identification; appears to be unique based on schema description."
+        },
+        {
+          "column_name": "sname",
+          "relevance_reason": "School name needed to identify which school has the lowest average score. The query asks about 'the school' specifically.",
+          "observations": "Contains school names; needed for final answer identification."
+        },
+        {
+          "column_name": "cname",
+          "relevance_reason": "County name directly answers the second part of the query: 'in which county is it located?'",
+          "observations": "Contains county names; essential for the location portion of the answer."
+        },
+        {
+          "column_name": "AvgScrMath",
+          "relevance_reason": "Directly provides the average math score, which is the first part of the query answer: 'What is the average math score...'",
+          "observations": "Contains integer values representing average SAT math scores per school."
+        },
+        {
+          "column_name": "AvgScrRead",
+          "relevance_reason": "Required to compute 'average score for all subjects' as per the hint (AvgScrMath + AvgScrRead + AvgScrWrite). Needed to identify the school with the lowest overall average.",
+          "observations": "Contains integer values representing average SAT reading scores per school."
+        },
+        {
+          "column_name": "AvgScrWrite",
+          "relevance_reason": "Required to compute 'average score for all subjects' as per the hint (AvgScrMath + AvgScrRead + AvgScrWrite). Needed to identify the school with the lowest overall average.",
+          "observations": "Contains integer values representing average SAT writing scores per school."
+        },
+        {
+          "column_name": "dname",
+          "relevance_reason": "Additional location context that could be relevant if the query mentioned districts. While not directly asked, it provides hierarchical location data.",
+          "observations": "Contains district names; provides intermediate geographic level between school and county."
+        },
+        {
+          "column_name": "rtype",
+          "relevance_reason": "School type indicator that might be relevant for filtering if the query specified certain school types. Values D or S could represent different school categories.",
+          "observations": "Contains values D or S; could indicate district vs. school level reporting."
+        },
+        {
+          "column_name": "enroll12",
+          "relevance_reason": "Enrollment data that could be relevant for context or filtering if the query mentioned school size.",
+          "observations": "Contains enrollment numbers for grades 1-12."
+        },
+        {
+          "column_name": "NumTstTakr",
+          "relevance_reason": "Number of test takers could be relevant for data quality considerations or filtering schools with insufficient data.",
+          "observations": "Contains number of SAT test takers per school."
+        },
+        {
+          "column_name": "NumGE1500",
+          "relevance_reason": "Performance metric that could provide additional context about school performance, though not directly required for the query.",
+          "observations": "Contains count of test takers with total SAT scores ≥ 1500."
+        }
+      ],
+      "table_summary": "The satscores table is the PRIMARY TARGET TABLE containing all necessary data to answer the query. It includes: 1) All three average score columns (AvgScrMath, AvgScrRead, AvgScrWrite) needed to compute the 'average score for all subjects' and identify the school with the lowest average, 2) The AvgScrMath column that directly provides the answer to the first part of the query, 3) The cname column that directly answers the county location question, and 4) School identification columns (cds, sname) needed to identify the specific school. This table contains the complete dataset required to compute the answer without needing to join to other tables.",
+      "exploration_log": []
+    },
+    "california_schools.schools": {
+      "table_full_name": "california_schools.schools",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "CDSCode",
+          "relevance_reason": "Primary key for schools. Essential for joining with score tables that contain AvgScrMath, AvgScrRead, and AvgScrWrite columns. Needed to uniquely identify the school with the lowest average score.",
+          "observations": "Based on schema, appears to be a unique identifier for California schools. Example values show 14-digit codes."
+        },
+        {
+          "column_name": "School",
+          "relevance_reason": "School name column. Needed to identify the specific school in the final answer or for verification purposes.",
+          "observations": "Contains school names like 'Big Bear Elementary', 'Cloverland Elementary'."
+        },
+        {
+          "column_name": "County",
+          "relevance_reason": "County location information. Directly answers the second part of the query: 'in which county is it located?'",
+          "observations": "Contains county names like 'Stanislaus', 'San Bernardino', 'Sonoma'."
+        },
+        {
+          "column_name": "NCESDist",
+          "relevance_reason": "Alternative school district identifier. Could be used as a join key if score tables use NCES codes instead of CDSCode.",
+          "observations": "7-digit NCES district identification numbers."
+        },
+        {
+          "column_name": "NCESSchool",
+          "relevance_reason": "Alternative school identifier. Could be used as a join key if score tables use NCES codes instead of CDSCode.",
+          "observations": "5-digit NCES school identification numbers."
+        },
+        {
+          "column_name": "StatusType",
+          "relevance_reason": "School status information. May be needed to filter for active schools only, as closed or merged schools might not have current score data.",
+          "observations": "Contains values like 'Active', 'Closed', 'Merged', 'Pending'."
+        },
+        {
+          "column_name": "District",
+          "relevance_reason": "District name. Could provide additional context for the school location or be used for filtering.",
+          "observations": "Contains district names like 'Winship-Robbins', 'Paso Robles Joint Union High'."
+        },
+        {
+          "column_name": "City",
+          "relevance_reason": "City location. Provides additional geographic context for the school.",
+          "observations": "Contains city names like 'Rancho Santa Fe', 'Duarte', 'Pleasanton'."
+        }
+      ],
+      "table_summary": "This table contains school identification and location information but NOT the score data needed to compute average scores. It serves as a bridge/filter table that provides: 1) School identifiers (CDSCode, NCES codes) for joining with score tables, 2) County information to answer the location part of the query, and 3) School details for identification. The table is essential but insufficient alone - it must be joined with a score table containing AvgScrMath, AvgScrRead, and AvgScrWrite columns.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "satscores": {
+        "relevant_columns": [
+          {
+            "column_name": "cds",
+            "relevance_reason": "Identification: Primary school identifier needed to uniquely identify schools. Essential for joining with other tables."
+          },
+          {
+            "column_name": "sname",
+            "relevance_reason": "Identification: School name needed to identify the specific school in the final answer or for verification."
+          },
+          {
+            "column_name": "cname",
+            "relevance_reason": "Direct Result: County name directly answers the second part of the query: 'in which county is it located?'"
+          },
+          {
+            "column_name": "AvgScrMath",
+            "relevance_reason": "Direct Result & Aggregation: Directly provides the average math score, which is the first part of the query answer. Also used in computing total average score."
+          },
+          {
+            "column_name": "AvgScrRead",
+            "relevance_reason": "Aggregation: Required to compute 'average score for all subjects' as per the hint (AvgScrMath + AvgScrRead + AvgScrWrite)."
+          },
+          {
+            "column_name": "AvgScrWrite",
+            "relevance_reason": "Aggregation: Required to compute 'average score for all subjects' as per the hint (AvgScrMath + AvgScrRead + AvgScrWrite)."
+          }
+        ]
+      },
+      "schools": {
+        "relevant_columns": [
+          {
+            "column_name": "CDSCode",
+            "relevance_reason": "Linking: Primary key for schools. Essential for joining with SATScores table if needed for alternative county data."
+          },
+          {
+            "column_name": "County",
+            "relevance_reason": "Direct Result: County location information. Provides alternative county source if SATScores.cname is incomplete or unreliable."
+          }
+        ]
+      },
+      "frpm": {
+        "relevant_columns": [
+          {
+            "column_name": "CDSCode",
+            "relevance_reason": "Linking: Primary school identifier that can be used to join with SATScores table for alternative county data."
+          },
+          {
+            "column_name": "County Name",
+            "relevance_reason": "Direct Result: Directly answers part of the query: 'in which county is it located?' Provides alternative county source."
+          }
+        ]
+      },
+      "california_schools.frpm": {
+        "relevant_columns": [
+          {
+            "column_name": "CDSCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "County Name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "california_schools.satscores": {
+        "relevant_columns": [
+          {
+            "column_name": "cds",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "sname",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "cname",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AvgScrRead",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AvgScrMath",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AvgScrWrite",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "california_schools.schools": {
+        "relevant_columns": [
+          {
+            "column_name": "CDSCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "County",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "satscores",
+        "column": "dname",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not mention districts or require district-level filtering. Not needed for the core computation or final result."
+      },
+      {
+        "table": "satscores",
+        "column": "rtype",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not specify school types or require filtering by school type. Not needed for the core computation or final result."
+      },
+      {
+        "table": "satscores",
+        "column": "enroll12",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not mention enrollment size or require filtering by enrollment. Not needed for the core computation or final result."
+      },
+      {
+        "table": "satscores",
+        "column": "NumTstTakr",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not require filtering by number of test takers. Not needed for the core computation or final result."
+      },
+      {
+        "table": "satscores",
+        "column": "NumGE1500",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not require filtering by performance metrics. Not needed for the core computation or final result."
+      },
+      {
+        "table": "schools",
+        "column": "School",
+        "reject_reason": "Originally marked relevant for identification, but SATScores.sname already provides school name. Not needed as a duplicate identifier."
+      },
+      {
+        "table": "schools",
+        "column": "NCESDist",
+        "reject_reason": "Originally marked relevant for linking, but SATScores table uses cds as identifier, not NCES codes. No evidence of NCES-based joins needed."
+      },
+      {
+        "table": "schools",
+        "column": "NCESSchool",
+        "reject_reason": "Originally marked relevant for linking, but SATScores table uses cds as identifier, not NCES codes. No evidence of NCES-based joins needed."
+      },
+      {
+        "table": "schools",
+        "column": "StatusType",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not require filtering by school status. All schools in SATScores appear to have score data."
+      },
+      {
+        "table": "schools",
+        "column": "District",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not mention districts or require district-level filtering."
+      },
+      {
+        "table": "schools",
+        "column": "City",
+        "reject_reason": "Originally marked relevant for filtering, but the query only asks for county, not city. Not needed for the final result."
+      },
+      {
+        "table": "frpm",
+        "column": "School Code",
+        "reject_reason": "Originally marked relevant for linking, but CDSCode is sufficient for joining with SATScores. School Code appears to be an alternative identifier not needed."
+      },
+      {
+        "table": "frpm",
+        "column": "School Name",
+        "reject_reason": "Originally marked relevant for identification, but SATScores.sname already provides school name. Not needed as a duplicate identifier."
+      },
+      {
+        "table": "frpm",
+        "column": "County Code",
+        "reject_reason": "Originally marked relevant for linking/filtering, but the query asks for county name, not code. Not needed for the final result."
+      },
+      {
+        "table": "frpm",
+        "column": "District Code",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not mention districts or require district-level filtering."
+      },
+      {
+        "table": "frpm",
+        "column": "District Name",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not mention districts or require district-level filtering."
+      },
+      {
+        "table": "frpm",
+        "column": "Academic Year",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not specify a time period or require temporal filtering."
+      },
+      {
+        "table": "frpm",
+        "column": "School Type",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not specify school types or require filtering by school type."
+      },
+      {
+        "table": "frpm",
+        "column": "District Type",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not mention district types or require filtering by district type."
+      },
+      {
+        "table": "frpm",
+        "column": "Charter School (Y/N)",
+        "reject_reason": "Originally marked relevant for filtering, but the query does not require filtering by charter school status."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "satscores": {
+        "relevant_columns": [
+          {
+            "column_name": "cds",
+            "relevance_reason": "Primary school identifier for grouping and counting"
+          },
+          {
+            "column_name": "sname",
+            "relevance_reason": "School name for verification and human readability"
+          },
+          {
+            "column_name": "AvgScrMath",
+            "relevance_reason": "Direct result column - needed for final output"
+          },
+          {
+            "column_name": "AvgScrRead",
+            "relevance_reason": "Aggregation - needed to compute total average score"
+          },
+          {
+            "column_name": "AvgScrWrite",
+            "relevance_reason": "Aggregation - needed to compute total average score"
+          },
+          {
+            "column_name": "cname",
+            "relevance_reason": "County information - primary source for county location (no NULL values found)"
+          }
+        ]
+      },
+      "schools": {
+        "relevant_columns": [
+          {
+            "column_name": "CDSCode",
+            "relevance_reason": "Linking column - alternative foreign key if SATScores data needs validation"
+          },
+          {
+            "column_name": "County",
+            "relevance_reason": "County information - backup source for county location"
+          },
+          {
+            "column_name": "StatusType",
+            "relevance_reason": "Filtering - may be needed to filter only active schools if SATScores includes closed schools"
+          }
+        ]
+      },
+      "frpm": {
+        "relevant_columns": [
+          {
+            "column_name": "CDSCode",
+            "relevance_reason": "Linking column - alternative foreign key for data validation"
+          },
+          {
+            "column_name": "County Name",
+            "relevance_reason": "County information - additional backup source"
+          }
+        ]
+      },
+      "california_schools.frpm": {
+        "relevant_columns": [
+          {
+            "column_name": "CDSCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "County Name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "california_schools.satscores": {
+        "relevant_columns": [
+          {
+            "column_name": "cds",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "sname",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "cname",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AvgScrRead",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AvgScrMath",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AvgScrWrite",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "california_schools.schools": {
+        "relevant_columns": [
+          {
+            "column_name": "CDSCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "StatusType",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "County",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "satscores",
+        "column": "rtype",
+        "reject_reason": "Originally in candidates but not relevant - school type not needed for query"
+      },
+      {
+        "table": "satscores",
+        "column": "dname",
+        "reject_reason": "Originally in candidates but not relevant - district name not needed for query"
+      },
+      {
+        "table": "satscores",
+        "column": "enroll12",
+        "reject_reason": "Originally in candidates but not relevant - enrollment not needed for query"
+      },
+      {
+        "table": "satscores",
+        "column": "NumTstTakr",
+        "reject_reason": "Originally in candidates but not relevant - number of test takers not needed for query"
+      },
+      {
+        "table": "satscores",
+        "column": "NumGE1500",
+        "reject_reason": "Originally in candidates but not relevant - high scorers count not needed for query"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "satscores": {
+        "relevant_columns": [
+          {
+            "column_name": "cds",
+            "relevance_reason": "Identification: Primary school identifier needed to join with other tables and identify unique schools."
+          },
+          {
+            "column_name": "sname",
+            "relevance_reason": "Identification: School name for potential verification or display."
+          },
+          {
+            "column_name": "AvgScrMath",
+            "relevance_reason": "Aggregation & Direct Result: Required to compute total average score and output the math score."
+          },
+          {
+            "column_name": "AvgScrRead",
+            "relevance_reason": "Aggregation: Required to compute total average score (AvgScrMath + AvgScrRead + AvgScrWrite)."
+          },
+          {
+            "column_name": "AvgScrWrite",
+            "relevance_reason": "Aggregation: Required to compute total average score (AvgScrMath + AvgScrRead + AvgScrWrite)."
+          },
+          {
+            "column_name": "cname",
+            "relevance_reason": "Direct Result: County name directly available in SATScores table; confirmed as populated and usable."
+          }
+        ]
+      },
+      "schools": {
+        "relevant_columns": [
+          {
+            "column_name": "CDSCode",
+            "relevance_reason": "Linking: Foreign key to join with SATScores.cds for county information if needed."
+          },
+          {
+            "column_name": "County",
+            "relevance_reason": "Direct Result: Alternative county location source; kept as backup but exploration shows SATScores.cname is populated."
+          }
+        ]
+      },
+      "frpm": {
+        "relevant_columns": [
+          {
+            "column_name": "CDSCode",
+            "relevance_reason": "Linking: Foreign key to join with SATScores.cds for county information if needed."
+          },
+          {
+            "column_name": "County Name",
+            "relevance_reason": "Direct Result: Alternative county location source; kept as backup but exploration shows SATScores.cname is populated."
+          }
+        ]
+      },
+      "california_schools.frpm": {
+        "relevant_columns": [
+          {
+            "column_name": "CDSCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "County Name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "california_schools.satscores": {
+        "relevant_columns": [
+          {
+            "column_name": "cds",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "sname",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "cname",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AvgScrRead",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AvgScrMath",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AvgScrWrite",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "california_schools.schools": {
+        "relevant_columns": [
+          {
+            "column_name": "CDSCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "County",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "schools",
+        "column": "StatusType",
+        "reject_reason": "Originally marked relevant, but rejected because the query does not specify filtering by school status. Exploration shows SATScores.cname is populated, so StatusType is not needed for county retrieval."
+      },
+      {
+        "table": "schools",
+        "column": "NCESSchool",
+        "reject_reason": "Originally marked relevant for identification, but SATScores.cds is sufficient for joining and identification. Not needed for core functionality."
+      },
+      {
+        "table": "schools",
+        "column": "School",
+        "reject_reason": "Originally marked relevant for identification, but SATScores.sname is available and sufficient. Not needed for core functionality."
+      },
+      {
+        "table": "frpm",
+        "column": "School Code",
+        "reject_reason": "Originally marked relevant for identification, but SATScores.cds is sufficient for joining and identification. Not needed for core functionality."
+      },
+      {
+        "table": "frpm",
+        "column": "School Name",
+        "reject_reason": "Originally marked relevant for identification, but SATScores.sname is available and sufficient. Not needed for core functionality."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity containing student-level subject scores, grouped by school and subject.\n2. For each school, calculate the average score per subject (e.g., average math score, average reading score).\n3. Using the per-subject averages, compute the overall average score across all subjects for each school.\n4. Determine the school with the minimum overall average score across all subjects.\n5. For the identified school, retrieve its pre-calculated average math score from step 2.\n6. Link the school entity to the geographic entity containing location information (e.g., county).\n7. Retrieve the county name associated with the identified school.\n8. Return the average math score and the corresponding county name."
+}

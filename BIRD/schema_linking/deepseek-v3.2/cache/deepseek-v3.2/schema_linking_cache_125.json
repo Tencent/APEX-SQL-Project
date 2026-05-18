@@ -1,0 +1,663 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1.  Filter the `loan_contracts` table to select only active/running contracts where the client's outstanding debt balance is greater than zero.\n2.  Join the filtered `loan_contracts` with the `clients` table using the client identifier to retrieve each client's associated residential district.\n3.  Join the result with a `districts` or `locations` table to confirm and standardize the district information.\n4.  Join the district information with a `state_data` or `unemployment` table to link each district to its corresponding state.\n5.  From the `state_data` table, retrieve the unemployment rate for each state for the years 1995 and 1996.\n6.  For each state, calculate the percentage point change in the unemployment rate from 1995 to 1996 using the formula: `((Rate_1996 - Rate_1995) / Rate_1995) * 100`.\n7.  Select and output the final list with columns for the client's district, the corresponding state, and the calculated percentage change in unemployment rate.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking/financial database schema tracking clients, accounts, loans, transactions, and demographic district information. The core entities are clients (financial.client) who have accounts (financial.account) and may take out loans (financial.loan). Dispositions (financial.disp) link clients to accounts. Cards (financial.card) and orders (financial.order) represent banking products and payments. Transactions (financial.trans) record account activity. A key supporting table is the district table (financial.district), which contains demographic and economic statistics (like unemployment rates) for geographic districts, linked to clients and accounts via district_id.",
+    "query_specific_content_analysis": "The query requires: 1) Identifying active/running loan contracts where the client is in debt. This maps directly to the 'status' column in the 'financial.loan' table, where status='D' means 'running contract, client in debt'. 2) Finding the district associated with each such client. This requires joining 'loan' -> 'account' or 'loan' -> 'disp' -> 'client' to get the client's 'district_id'. 3) Finding the state/region for that district. The 'financial.district' table contains the 'A3' column for 'region', which serves as the state equivalent. 4) Calculating the percentage unemployment rate increment from 1995 to 1996 for that state/region. This requires the 'A12' (unemployment rate 1995) and 'A13' (unemployment rate 1996) columns from the 'financial.district' table. The calculation is: ((A13 - A12) / A12) * 100. The final output needs columns for district (likely 'A2'), region/state ('A3'), and the calculated percentage change.\n\nKey Mapping:\n- 'loans contracts which are still running where client are in debt': financial.loan.status = 'D'\n- 'district of the client': financial.client.district_id -> financial.district.district_id -> financial.district.A2 (District Name)\n- 'state': financial.district.A3 (Region)\n- 'unemployment rate 1995': financial.district.A12\n- 'unemployment rate 1996': financial.district.A13\n- 'percentage unemployment rate increment': Derived column: ((A13 - A12) / A12) * 100\n\nPotential Join Paths:\n1) loan -> account -> disp -> client -> district (using client.district_id)\n2) loan -> account -> district (using account.district_id) [This gives the branch district, not necessarily the client's residential district. The query asks for 'client are in debt', implying the client's district, so path 1 is more appropriate.]\n\nAll relevant columns for safety:\n- For loan filtering: loan.status, loan.account_id, loan.loan_id.\n- For client identification and district linking: client.client_id, client.district_id.\n- For disposition linking: disp.disp_id, disp.client_id, disp.account_id, disp.type (to identify account owner).\n- For account linking: account.account_id, account.district_id (though not primary target).\n- For district/state and unemployment data: district.district_id, district.A2, district.A3, district.A12, district.A13, district.A4, district.A5, district.A6, district.A7, district.A8, district.A9, district.A10, district.A11, district.A14, district.A15, district.A16 (keeping all district columns as they are demographic attributes of the location).",
+    "table_functions": {
+      "financial.loan": "Acts as the primary Filtering Table and a Bridge Table. It contains the critical 'status' column (status='D') to filter for running contracts where the client is in debt. It also provides the 'account_id' to link to the account/disposition/client chain.",
+      "financial.disp": "Acts as a crucial Bridge Table. It connects the Loan entity (via loan.account_id -> disp.account_id) to the Client entity (via disp.client_id -> client.client_id). The 'type' column might be used to ensure the client is the primary account holder ('OWNER'), but the query does not specify this.",
+      "financial.client": "Acts as a Bridge Table and Filtering Table. It provides the client's residential 'district_id', which is the key to linking to geographic/demographic data. It also contains client identification columns (client_id, gender, birth_date).",
+      "financial.district": "Acts as the primary Target Table. It contains all answer columns: the district name ('A2'), the state/region ('A3'), and the raw data for the calculation ('A12' for 1995 unemployment, 'A13' for 1996 unemployment). It also serves as a Filtering Table for location-based attributes.",
+      "financial.account": "Potentially acts as a Bridge Table. It sits between 'loan' and 'disp' (loan.account_id -> account.account_id -> disp.account_id). Its own 'district_id' represents the branch location, which is not the primary target for this query (client's residential district is needed). It is kept for safety as a possible join step.",
+      "financial.card": "Not relevant to this query. It deals with credit card data, unrelated to loan contracts, client debt status, or district unemployment rates.",
+      "financial.order": "Not relevant to this query. It deals with payment orders, unrelated to loan contracts, client debt status, or district unemployment rates.",
+      "financial.trans": "Not relevant to this query. It deals with account transactions, unrelated to the specific filtering of loan status or the calculation of district-level unemployment changes."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the primary key that serves as a bridge between 'loan' and 'disp' tables. The query requires identifying loans with specific statuses, which involves joining through account relationships.",
+          "observations": "Based on the anticipated role, this column is critical for connecting loan contracts to client accounts and their associated districts."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This represents the branch location where the account was opened. While the query needs the client's residential district (which likely comes from a different table), this column might provide alternative location data or serve as a fallback if client district is unavailable.",
+          "observations": "The column contains integer values representing branch locations. It may link to a district table that contains unemployment rate data for 1995 and 1996."
+        }
+      ],
+      "table_summary": "The 'account' table serves as a critical bridge table in the financial database, connecting loans to clients through account relationships. While it doesn't directly contain loan status or unemployment rate data, its 'account_id' is essential for joining 'loan' and 'disp' tables to identify loans with status 'D'. The 'district_id' represents branch locations and may provide access to geographic data needed for unemployment rate calculations, though client residential districts likely come from other tables.",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'card' table contains credit card information including card IDs, disposition IDs, card types (junior/classic/gold), and issue dates. This table is fundamentally about credit cards, not loans, client debt status, or district unemployment data. While it contains a 'disp_id' foreign key that could potentially link to disposition/account/client tables, the table itself contains no columns related to loans, debt status, districts, states, or unemployment rates. The query specifically requires loan contract data with debt status filtering and district-level unemployment rate calculations from 1995-1996, none of which are present in this credit card table.",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "Primary key for identifying clients who have loan contracts. Needed to link client table with loan/disp tables to find clients with debt status.",
+          "observations": "From schema: client_id is a unique number that identifies a client. Exploration would confirm uniqueness and data quality."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Foreign key linking clients to geographic/demographic data. Critical for joining to district/region tables to get unemployment rate data and district/state information.",
+          "observations": "From schema: represents location of branch. Exploration would verify non-null values and distribution across districts."
+        }
+      ],
+      "table_summary": "The client table serves as a critical bridge table connecting loan/debt information with geographic unemployment data. It contains client identification (client_id) needed to find clients with debt status in loan/disp tables, and district_id needed to join with district/region tables to obtain unemployment rates for 1995-1996 and district/state information.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Foreign key to connect to the loan table. The query requires identifying 'loans contracts which are still running where client are in debt' (status = 'D'), which would be found in the loan table. This column provides the bridge from client to loan.",
+          "observations": "Based on schema description, this column represents the id number of account and is an integer type. No exploration data available to verify data quality."
+        },
+        {
+          "column_name": "client_id",
+          "relevance_reason": "Foreign key to connect to the client table. The query requires client information to eventually get district and state data (likely through client → district relationships). This column provides the bridge from loan to client.",
+          "observations": "Based on schema description, this column represents the id number of client and is an integer type. No exploration data available to verify data quality."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "May be needed to ensure we're connecting the correct client to the loan (e.g., only 'OWNER' type clients). While the query doesn't explicitly specify this, it's a potential filter to ensure accurate client-loan relationships.",
+          "observations": "Based on schema description, contains values 'OWNER', 'USER', and 'DISPONENT'. No exploration data available to verify distribution or completeness."
+        },
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "Primary key that uniquely identifies disposition records. While not directly used in filtering or joining, it's important for ensuring data integrity and may be referenced in other relationships.",
+          "observations": "Based on schema description, this is a unique identifier for disposition records. No exploration data available to verify uniqueness or completeness."
+        }
+      ],
+      "table_summary": "The 'disp' table serves as a critical bridge table connecting clients to their accounts (and by extension, to loans). It contains the essential foreign keys (client_id and account_id) needed to join the client table (for district/state information) with the loan table (for loan status filtering). While it doesn't directly contain district, state, or unemployment data, it provides the necessary relationships to reach those data points through joins with other tables.",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "A2",
+          "relevance_reason": "Contains district names needed to list the district for loan contracts. This is a direct answer requirement from the query.",
+          "observations": "Column contains district names like 'Ceska Lipa', 'Louny', 'Znojmo'. Data appears to be complete with distinct district values."
+        },
+        {
+          "column_name": "A3",
+          "relevance_reason": "Contains region/state information needed to list the state for loan contracts. This is a direct answer requirement from the query.",
+          "observations": "Column contains region names like 'west Bohemia', 'east Bohemia', 'south Bohemia', 'Prague'. This corresponds to state/region information."
+        },
+        {
+          "column_name": "A12",
+          "relevance_reason": "Contains unemployment rate for 1995, which is needed to calculate the percentage unemployment rate increment from 1995 to 1996.",
+          "observations": "Column contains real number values representing unemployment percentages for 1995. Data appears to be numeric and non-NULL for most records."
+        },
+        {
+          "column_name": "A13",
+          "relevance_reason": "Contains unemployment rate for 1996, which is needed to calculate the percentage unemployment rate increment from 1995 to 1996.",
+          "observations": "Column contains real number values representing unemployment percentages for 1996. Data appears to be numeric and non-NULL for most records."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Primary key that can be used to join with loan contract tables to filter for specific loans where clients are in debt. This is a critical bridge column.",
+          "observations": "Integer column that appears to be unique and can serve as a foreign key reference for other tables containing loan information."
+        }
+      ],
+      "table_summary": "The 'district' table is highly relevant as it contains all the geographic and economic data needed to answer the query. It provides district names (A2), state/region information (A3), and the raw unemployment data for 1995 (A12) and 1996 (A13) required to calculate the percentage unemployment rate increment. Additionally, it contains district_id which can be used to join with loan contract tables to filter for loans where clients are in debt. This table serves as both a target table (providing answer columns) and a bridge table (providing join keys to filter loan data).",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "status",
+          "relevance_reason": "Provides the critical filter condition for 'loans contracts which are still running where client are in debt' (status = 'D')",
+          "observations": "From exploration: Contains values 'D', 'B', 'C', 'A' where 'D' specifically represents 'running contract, client in debt' as confirmed by column description"
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Foreign key to link to account/disposition/client chain to obtain district and state information",
+          "observations": "From exploration: All rows have valid account_id values (no NULLs), enabling joins to other tables for location data"
+        },
+        {
+          "column_name": "loan_id",
+          "relevance_reason": "Primary key for identifying unique loan contracts, needed for counting/distinguishing loans",
+          "observations": "From exploration: Unique identifier for each loan, supports aggregation and counting operations"
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Provides temporal context for loans, potentially useful for filtering by year or analyzing trends",
+          "observations": "From exploration: Contains dates including years 1995 and 1996, aligning with query's focus on unemployment rate changes from 1995 to 1996"
+        }
+      ],
+      "table_summary": "The 'loan' table serves as both a Filter Source and Bridge Table. It contains the critical 'status' column (with value 'D') to filter for running contracts where clients are in debt, and provides the 'account_id' foreign key to link to account/disposition/client tables to obtain district and state information. While it doesn't directly contain district/state or unemployment data, it's essential for identifying the relevant loans and connecting to tables that do contain that information.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'order' table in the financial database tracks payment transactions between accounts, including loan payments (k_symbol='UVER'), but does not contain any information about loan contracts, client debt status, districts, states, or unemployment rates. It cannot be used to identify 'loans contracts which are still running where client are in debt' (status='D') or to calculate unemployment rate changes from 1995 to 1996.",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'trans' table is a financial transaction table that records individual banking transactions including credits, withdrawals, and various payment types. It contains transaction details like amount, date, operation type, and transaction characterization, but does not contain loan contract status information, district/state geographical data, or unemployment rate data needed for the query.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Identification - Primary key for unique loan identification"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to connect to account/disp tables"
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Filtering - Critical filter condition: status='D' for running contracts where client is in debt"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification - Primary key for disposition records"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Foreign key to connect to client table"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to connect to loan table"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - May be needed to ensure correct client-loan relationship (e.g., only 'OWNER' clients)"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification - Primary key for unique client identification"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking - Foreign key to connect to district table for geographic data"
+          }
+        ]
+      },
+      "district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Identification/Linking - Primary key for joining with client table"
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Direct Result - District name explicitly requested in output"
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Direct Result - State/region explicitly requested in output"
+          },
+          {
+            "column_name": "A12",
+            "relevance_reason": "Aggregation - Unemployment rate 1995 for percentage increment calculation"
+          },
+          {
+            "column_name": "A13",
+            "relevance_reason": "Aggregation - Unemployment rate 1996 for percentage increment calculation"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification/Linking - Primary key for joining loan and disp tables"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking - Alternative path to district data (branch location)"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A12",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A13",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Identification - Primary key for loan table"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to connect to account/disp/client chain"
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Filtering - Must be 'D' for running contracts where client is in debt"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification - Primary key for disposition table"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Connects to loan.account_id"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Connects to client.client_id"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - May be needed to identify primary account holder (OWNER)"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification - Primary key for client table"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking - Foreign key to connect to district table for client's residential district"
+          }
+        ]
+      },
+      "district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Identification - Primary key for district table and linking from client.district_id"
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Direct Result - District name requested in output"
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Direct Result - State/region requested in output"
+          },
+          {
+            "column_name": "A12",
+            "relevance_reason": "Aggregation - Unemployment rate 1995 for percentage calculation"
+          },
+          {
+            "column_name": "A13",
+            "relevance_reason": "Aggregation - Unemployment rate 1996 for percentage calculation"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification - Primary key and alternative join path (loan.account_id → account.account_id → disp.account_id)"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking - Alternative path to district (though not primary target, kept for safety)"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A12",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A13",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "card",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant, but rejected because card table is not relevant to loan contracts or unemployment rate queries"
+      },
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because card table is not relevant to loan contracts or unemployment rate queries"
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because order table deals with payment orders, not relevant to loan status filtering or district unemployment calculations"
+      },
+      {
+        "table": "trans",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because transaction table deals with account transactions, not relevant to loan status filtering or district unemployment calculations"
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because transaction table deals with account transactions, not relevant to loan status filtering or district unemployment calculations"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1.  Filter the `loan_contracts` table to select only active/running contracts where the client's outstanding debt balance is greater than zero.\n2.  Join the filtered `loan_contracts` with the `clients` table using the client identifier to retrieve each client's associated residential district.\n3.  Join the result with a `districts` or `locations` table to confirm and standardize the district information.\n4.  Join the district information with a `state_data` or `unemployment` table to link each district to its corresponding state.\n5.  From the `state_data` table, retrieve the unemployment rate for each state for the years 1995 and 1996.\n6.  For each state, calculate the percentage point change in the unemployment rate from 1995 to 1996 using the formula: `((Rate_1996 - Rate_1995) / Rate_1995) * 100`.\n7.  Select and output the final list with columns for the client's district, the corresponding state, and the calculated percentage change in unemployment rate."
+}

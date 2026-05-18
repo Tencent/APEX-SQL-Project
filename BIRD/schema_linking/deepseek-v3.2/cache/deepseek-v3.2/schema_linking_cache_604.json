@@ -1,0 +1,439 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entities representing users and posts, and establish the relationship between them (e.g., via a join or foreign key).\n2. Filter users by counting their associated posts and retaining only those with a post count greater than 10.\n3. For the filtered set of users, calculate the average of the up votes associated with their posts.\n4. For the same filtered set of users, calculate the average of their age values.\n5. Return both calculated averages as the final result.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a community forum database (codebase_community) modeling a Q&A platform similar to Stack Overflow. The core entities are Users, who create Posts (questions/answers). Posts can receive Votes (including upvotes), have Comments, be associated with Tags, and have a history tracked in postHistory. Users can earn Badges. The schema captures user profiles, post content, interactions (votes, comments), and metadata.",
+    "query_specific_content_analysis": "The query requires identifying users based on their post creation activity, then calculating two averages for that filtered group.\n\n1. **Entity Identification & Relationship**: The 'users' are represented in the `users` table. The 'posts' they create are in the `posts` table. The relationship is established via `users.Id` = `posts.OwnerUserId`. The `OwnerUserId` is the foreign key linking a post to its creator.\n\n2. **Filtering Users by Post Count**: To find users with >10 posts, we must group posts by `OwnerUserId`, count them, and filter. This requires the `posts` table and its `OwnerUserId` column.\n\n3. **Calculating Average Up Votes**: 'Up votes' for a user are stored in the `users.UpVotes` column. This is a denormalized count on the user record, not a sum of votes on their posts. The average is calculated across the filtered users using `users.UpVotes`.\n\n4. **Calculating Average User Age**: User age is stored in `users.Age`. The average is calculated across the filtered users.\n\n5. **Potential Relevant Columns**:\n   - **From `users`**: `Id` (user identification), `UpVotes`, `Age`. Also `AccountId` as a potential alternative identifier.\n   - **From `posts`**: `OwnerUserId` (foreign key to user), `Id` (for counting posts). Also `LastEditorUserId` and `ParentId` are related to user activity but not for counting created posts.\n   - **Other Tables**: The `votes` table contains `PostId` and `VoteTypeId`, which could theoretically be used to calculate upvotes per post, but the query's 'up votes' directly maps to the aggregated `users.UpVotes`. The `comments` and `postHistory` tables contain `UserId` for user activity but are not relevant for counting 'posts created'.",
+    "table_functions": {
+      "codebase_community.users": "Acts as the primary Target Table. It contains the answer columns `UpVotes` and `Age` for the averages. It also provides the entity identifier `Id` for joining and filtering.",
+      "codebase_community.posts": "Acts as a Filtering Table. It contains the `OwnerUserId` foreign key which is used to count posts per user and filter users with >10 posts. It is essential for the filtering step but does not directly provide the final answer values.",
+      "codebase_community.votes": "Not a primary table for this query. While it contains vote data, the query's 'up votes' refers to the pre-aggregated `UpVotes` in the users table. It could be an alternative source for calculating upvotes but is not needed given the schema.",
+      "codebase_community.comments": "Not relevant. Contains user activity on comments, not post creation.",
+      "codebase_community.postHistory": "Not relevant. Tracks edits and history of posts, not initial post creation counts.",
+      "codebase_community.postLinks": "Not relevant. Manages relationships between posts.",
+      "codebase_community.badges": "Not relevant. Tracks user achievements.",
+      "codebase_community.tags": "Not relevant. Categorizes posts by topic."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The badges table tracks user achievements (badges earned) with columns for badge ID, user ID, badge name, and award date. It does not contain any data related to post creation, up votes, or user age, which are the core elements needed to answer the query about average up votes and average user age for users creating more than 10 posts.",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'comments' table contains data about user comments on posts, including comment metadata (Id, Score, Text, CreationDate) and user information (UserId, UserDisplayName) for comment authors. It does not contain data about post creation, up votes, or user age, which are all required to answer the user's question about average up votes and average user age for users creating more than 10 posts.",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postHistory table tracks the edit history and revisions of posts, not the initial creation of posts. While it contains UserId and PostId columns that could theoretically be used for user identification and post counting, it lacks the critical data needed for the query: 1) No 'up votes' column to calculate average up votes, 2) No 'user age' column to calculate average user age, 3) It tracks post edits/revisions rather than post creation, so counting UserId occurrences would count edits, not posts created. This table cannot answer the query directly and would provide incorrect results if used for post counting.",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postLinks table manages relationships between posts (duplicate links, related posts, etc.) but contains no user information, post creation data, or the metrics needed for the query (up votes, user age, or user post counts).",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "OwnerUserId",
+          "relevance_reason": "This is the foreign key that identifies users. It's essential for counting posts per user and filtering users with >10 posts. The query requires identifying users based on their post creation activity.",
+          "observations": "Based on schema, this column represents the id of the owner user. It's an INTEGER type and likely links to a users table."
+        },
+        {
+          "column_name": "Score",
+          "relevance_reason": "This column likely represents 'up votes' based on common Q&A platform conventions. The query asks for 'average of the up votes', which would require aggregating vote/scores per user.",
+          "observations": "Column description states it represents the score of the post. In Q&A platforms, score typically represents net votes (upvotes - downvotes)."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for identifying individual posts. Needed for counting distinct posts per user when filtering users with >10 posts.",
+          "observations": "Represents the post id, essential for accurate counting of posts."
+        },
+        {
+          "column_name": "PostTypeId",
+          "relevance_reason": "May be needed to filter only certain types of posts (e.g., questions vs answers) when counting user posts, depending on how 'posts' is defined in the query context.",
+          "observations": "Integer representing the id of the post type. Could distinguish between questions, answers, etc."
+        },
+        {
+          "column_name": "ParentId",
+          "relevance_reason": "Helps identify post hierarchy. If the query considers only original posts (not answers), this column would be needed to filter out answers (which have non-null ParentId).",
+          "observations": "Represents the id of the parent post. Null for root posts (questions), non-null for child posts (answers)."
+        }
+      ],
+      "table_summary": "The 'posts' table is critically relevant as a Filtering Table. It contains the OwnerUserId foreign key needed to identify users and count their posts to filter for users with >10 posts. It also contains the Score column which likely represents 'up votes' that need to be averaged. However, it does NOT contain user age information, which must come from another table (likely a users table). This table serves as the essential bridge for identifying active users and calculating their average post scores.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'tags' table categorizes posts by topic with information about tag names, usage frequency, and related post IDs. It does not contain any user information, post creation data, up votes, or user age data needed to answer the query about average up votes and average user age for users creating more than 10 posts.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for user identification. Required to join with posts table to filter users who created more than 10 posts.",
+          "observations": "Based on schema, this is the user identifier. Will be used as foreign key in posts table to count posts per user."
+        },
+        {
+          "column_name": "UpVotes",
+          "relevance_reason": "Direct answer column. The query asks for 'average of the up votes', which requires this numerical column for aggregation.",
+          "observations": "Integer column representing number of upvotes. Will be used in AVG(UpVotes) calculation for qualifying users."
+        },
+        {
+          "column_name": "Age",
+          "relevance_reason": "Direct answer column. The query asks for 'average user age', which requires this numerical column for aggregation.",
+          "observations": "Integer column representing user age. Will be used in AVG(Age) calculation for qualifying users."
+        }
+      ],
+      "table_summary": "The users table is the primary target table containing both answer columns (UpVotes and Age) and the entity identifier (Id) needed to filter users based on post count. It serves as the main data source for calculating the requested averages once joined with posts data to identify users with >10 posts.",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'votes' table tracks individual voting actions on posts in a community platform. It records who voted (UserId), what they voted on (PostId), what type of vote (VoteTypeId), when they voted (CreationDate), and any bounty amount (BountyAmount). While it contains vote data, the query requires: (1) counting posts created by users (not voted on), (2) accessing pre-aggregated UpVotes per user, and (3) accessing user Age data. This table does not contain UpVotes or Age columns, and while it has PostId and UserId, these represent voting relationships, not post creation relationships. The anticipated role correctly identifies this as 'Not a primary table for this query' since the needed data (UpVotes, Age, post creation counts) would come from other tables.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification & Linking: Primary key for user identification. Required to join with posts table to filter users who created more than 10 posts."
+          },
+          {
+            "column_name": "UpVotes",
+            "relevance_reason": "Aggregation & Direct Result: The query asks for 'average of the up votes', which requires this numerical column for aggregation across filtered users."
+          },
+          {
+            "column_name": "Age",
+            "relevance_reason": "Aggregation & Direct Result: The query asks for 'average user age', which requires this numerical column for aggregation across filtered users."
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Linking & Filtering: Foreign key to users table. Essential for counting posts per user and filtering users with >10 posts."
+          },
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification: Primary key for post identification. Needed for accurate counting of distinct posts per user when filtering."
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UpVotes",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Age",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "posts",
+        "column": "Score",
+        "reject_reason": "Originally marked relevant, but rejected because the query's 'average of the up votes' refers to the pre-aggregated UpVotes column in the users table, not the Score of individual posts. The hint explicitly states 'average of the up votes = Divide (Sum(UpVotes), Count (UserId))', confirming UpVotes from users table should be used."
+      },
+      {
+        "table": "posts",
+        "column": "PostTypeId",
+        "reject_reason": "Originally marked relevant, but rejected because the query does not specify any restrictions on post type. The exploration query successfully returned results without filtering by PostTypeId, confirming it's not required for the core functionality."
+      },
+      {
+        "table": "posts",
+        "column": "ParentId",
+        "reject_reason": "Originally marked relevant, but rejected because the query does not specify whether to count only original posts or include answers. The exploration query successfully returned results without filtering by ParentId, confirming it's not required for the core functionality."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for user identification and joining with posts table (linking)"
+          },
+          {
+            "column_name": "UpVotes",
+            "relevance_reason": "Numerical column for calculating average up votes (aggregation)"
+          },
+          {
+            "column_name": "Age",
+            "relevance_reason": "Numerical column for calculating average user age (aggregation)"
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for counting posts per user (identification)"
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Foreign key linking posts to users - essential for counting posts per user (linking and filtering)"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UpVotes",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Age",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "users",
+        "column": "AccountId",
+        "reject_reason": "Originally kept as alternative identifier, but rejected because the join works perfectly with users.Id and posts.OwnerUserId. AccountId is not needed for this query."
+      },
+      {
+        "table": "posts",
+        "column": "LastEditorUserId",
+        "reject_reason": "Originally kept as alternative user identifier, but rejected because the query specifically asks about users 'creating' posts, not editing them. OwnerUserId is sufficient for counting created posts."
+      },
+      {
+        "table": "posts",
+        "column": "ParentId",
+        "reject_reason": "Originally kept for distinguishing original posts, but rejected because the query asks about 'posts created' without specifying original posts vs answers. All posts with OwnerUserId should be counted."
+      },
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because badges table is not needed for counting posts or calculating user averages."
+      },
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not relevant for counting posts created by users."
+      },
+      {
+        "table": "postHistory",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because postHistory table tracks edits and history, not initial post creation counts."
+      },
+      {
+        "table": "postLinks",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because postLinks table manages relationships between posts, not user post creation counts."
+      },
+      {
+        "table": "tags",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because tags table categorizes posts by topic, not relevant for counting posts per user or calculating user averages."
+      },
+      {
+        "table": "votes",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because votes table contains vote data, but the query's 'up votes' refers to the pre-aggregated UpVotes in users table."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entities representing users and posts, and establish the relationship between them (e.g., via a join or foreign key).\n2. Filter users by counting their associated posts and retaining only those with a post count greater than 10.\n3. For the filtered set of users, calculate the average of the up votes associated with their posts.\n4. For the same filtered set of users, calculate the average of their age values.\n5. Return both calculated averages as the final result."
+}

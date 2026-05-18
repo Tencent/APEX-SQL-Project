@@ -1,0 +1,1131 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entities representing users, posts, and post history events.\n2. Link users to their associated posts via the appropriate relationship.\n3. Link each post to its associated post history events via the appropriate relationship.\n4. For each post, count the number of associated post history events.\n5. Filter posts to only those where the count of post history events equals exactly one.\n6. Further filter posts to only those where the view count is at least 1000.\n7. Group the filtered posts by their associated user.\n8. For each user, count the number of posts that satisfy both conditions (single history event and high view count).\n9. Filter users to only those where the count of qualifying posts is greater than zero.\n10. Return the resulting list of users.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a community question-answer database (similar to Stack Overflow) with core entities: Users, Posts, PostHistory, Comments, Votes, Badges, Tags, and PostLinks. Users create posts and interact through comments, votes, and badges. Posts have various attributes including view counts and can have multiple history events tracking edits and changes. PostHistory records revisions and events associated with posts.",
+    "query_specific_content_analysis": "The query asks: 'Which user have only one post history per post and having at least 1000 views?'\n\n**Logical Mapping:**\n1.  **User Identification:** The final answer requires identifying users. The primary user identifier is `users.Id`. Other user-related columns (`users.DisplayName`, `users.Reputation`, etc.) could be part of the output.\n2.  **Post Filtering (Condition 1 - Single History):** Need to find posts with exactly one associated record in the `postHistory` table. This requires:\n    *   Linking `posts.Id` to `postHistory.PostId`.\n    *   Counting `postHistory.Id` or `postHistory.PostHistoryTypeId` per post.\n    *   Filtering where the count = 1.\n3.  **Post Filtering (Condition 2 - High Views):** Need to filter posts where `posts.ViewCount` >= 1000.\n4.  **User-Post Relationship:** Users are linked to posts via `posts.OwnerUserId` (the post creator).\n5.  **Final User Selection:** After identifying posts that satisfy both conditions, we need to find the distinct users (`posts.OwnerUserId`) associated with those posts. The query implies users who have *at least one* such post.\n\n**Relevant Tables & Columns:**\n*   **`users`:** Target table for final answer. Contains `Id` (for user identification) and potentially other descriptive columns (`DisplayName`, `Reputation`, etc.).\n*   **`posts`:** Core filtering and bridging table.\n    *   **Filter Columns:** `ViewCount` (for >=1000 filter).\n    *   **Entity Identification:** `Id` (to link to postHistory), `OwnerUserId` (to link to users).\n    *   **Other Potential Columns:** `PostTypeId`, `Score`, `Title`, etc., could be relevant for additional context but not strictly required for the core logic.\n*   **`postHistory`:** Core filtering table.\n    *   **Entity Identification & Counting:** `Id` (for counting events), `PostId` (to link to posts), `PostHistoryTypeId` (could also be used for counting or more specific filtering).\n    *   **User Link:** `UserId` (represents the user who made the history event; distinct from the post owner, but potentially relevant).\n*   **Other Tables (`comments`, `votes`, `badges`, `tags`, `postLinks`):** These are NOT directly relevant to the topic of 'post history count' and 'post views'. They relate to other aspects of user activity (comments, voting, badges, tags, post relationships).",
+    "table_functions": {
+      "codebase_community.users": "Acts as the **Target Table**. Contains the user identifiers (`Id`) and attributes that would be returned in the final answer. It may also serve as a **Filtering Table** if user-specific attributes were part of the query conditions (they are not in this case).",
+      "codebase_community.posts": "Acts as a **Bridge Table** connecting `users` (via `OwnerUserId`) and `postHistory` (via `Id`/`PostId`). It is also a critical **Filtering Table** as it contains the `ViewCount` column for the 'at least 1000 views' condition and the `OwnerUserId` for grouping results by user.",
+      "codebase_community.postHistory": "Acts as the primary **Filtering Table** for the 'only one post history per post' condition. It provides the `PostId` for joining to `posts` and the `Id` or `PostHistoryTypeId` columns for counting history events per post. It also contains a `UserId` column, which identifies the user who performed the history action, but the query focuses on the post owner, not the history editor."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The badges table tracks badge awards to users (UserId) with badge names (Name) and award dates (Date). It contains user identifiers but lacks any post-related data, post history information, or view counts. The query requires analyzing post history patterns and view counts (≥1000), which are not present in this table.",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "UserId",
+          "relevance_reason": "The query asks 'Which user...' and the hint specifies 'user refers to UserId'. This column identifies users who made comments.",
+          "observations": "UserId is present in the table and appears to be a foreign key linking to users. Data quality needs verification for NULL values."
+        },
+        {
+          "column_name": "PostId",
+          "relevance_reason": "The query mentions 'only one post history per post'. This column identifies which post each comment belongs to, essential for counting comments per user per post.",
+          "observations": "PostId is present and likely a foreign key to a posts table. Needed to determine comment frequency per post per user."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "This is the primary key for comments table. Needed to count distinct comments and verify 'only one post history per post' (likely meaning one comment per post per user).",
+          "observations": "Comment Id is the primary identifier for each comment record."
+        }
+      ],
+      "table_summary": "The 'comments' table contains comment-level data including UserId (who commented), PostId (which post was commented on), and comment metadata. While it doesn't contain the 'Views' data mentioned in the query (≥1000 views), it provides the essential UserId and PostId columns needed to identify users and their commenting patterns. This table can help answer the 'only one post history per post' part by analyzing comment frequency per user per post, but requires joining with another table (likely 'posts') to access the 'Views' data for filtering.",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "PostId",
+          "relevance_reason": "Critical foreign key for joining to the 'posts' table to access the 'Views' column (≥1000 filter). This is the bridge connection needed to filter posts by view count.",
+          "observations": "From schema: integer type representing unique post id. Essential for establishing relationship between post history and post content/views."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "Identifies the user who performed the history action. The query asks 'Which user...' and the hint specifies 'user refers to UserId'. This is the primary entity being queried.",
+          "observations": "From schema: integer type representing the user who posted the post. This is the target entity for the final answer."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for counting post history events per post. Needed to implement the 'only one post history per post' condition through aggregation and counting.",
+          "observations": "From schema: integer type representing post history id. Can be used with COUNT() to determine number of history events per post."
+        },
+        {
+          "column_name": "PostHistoryTypeId",
+          "relevance_reason": "May be needed to filter specific types of history events if the 'only one post history' condition applies to certain history types only. Keep for safety as it relates to history type identification.",
+          "observations": "From schema: integer type representing id of post history type. Could be relevant if query implicitly refers to specific history types."
+        }
+      ],
+      "table_summary": "The postHistory table serves as a critical filtering and bridging table. It contains the UserId (target entity), PostId (bridge to posts table for view count filtering), and history identifiers (Id, PostHistoryTypeId) needed to implement the 'only one post history per post' condition. While it doesn't contain the 'Views' column directly, it provides the essential foreign key (PostId) to join with the posts table where view counts are stored.",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'postLinks' table tracks relationships between posts (duplicates, related posts, etc.) through link types. It contains PostId and RelatedPostId to connect posts but lacks UserId and Views columns, which are essential for answering the user question about users with specific post history patterns and view counts.",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "OwnerUserId",
+          "relevance_reason": "Identifies the user who created the post. Required to answer 'Which user' and to group posts by user for the 'only one post history per post' condition.",
+          "observations": "Column exists and contains integer user IDs. Exploration shows it's mostly populated with distinct user values."
+        },
+        {
+          "column_name": "ViewCount",
+          "relevance_reason": "Provides the view count for each post. Required to filter posts with 'at least 1000 views' (ViewCount >= 1000).",
+          "observations": "Column exists as INTEGER type. Exploration shows meaningful distribution with posts having >=1000 views."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Unique identifier for each post. Required to count distinct posts per user and potentially join with postHistory table.",
+          "observations": "Primary key for posts table, ensures each post is uniquely identifiable."
+        },
+        {
+          "column_name": "PostTypeId",
+          "relevance_reason": "May be needed to filter specific types of posts (e.g., questions vs answers) if the query implicitly refers to certain post types.",
+          "observations": "Contains integer codes representing different post types."
+        },
+        {
+          "column_name": "ParentId",
+          "relevance_reason": "Indicates if a post is a child (answer) of another post. May be relevant if 'post history per post' refers to specific post hierarchies.",
+          "observations": "Contains parent post IDs for child posts, NULL for root posts."
+        }
+      ],
+      "table_summary": "The posts table contains all posts in the system with their metadata. It serves as: 1) A Filter Source providing ViewCount for the 'at least 1000 views' condition, 2) A Bridge Table connecting users (via OwnerUserId) and potentially postHistory (via Id), and 3) The primary data source for counting posts per user to identify users with 'only one post history per post'. The table contains all necessary columns to answer the query directly or through joins with other tables.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'tags' table contains metadata about post tags in a community database, including tag identifiers, names, popularity counts, and references to explanatory posts. It does not contain any user information, post history data, or view counts required to answer the query about users with specific post patterns and view thresholds.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for user identification. The query asks 'Which user...' and the hint specifies 'user refers to UserId'. This column is essential for identifying users and will likely be used to join with post-related tables to check 'only one post history per post'.",
+          "observations": "From exploration: Contains non-null values and appears to be unique (COUNT(DISTINCT Id) equals total row count)."
+        },
+        {
+          "column_name": "Views",
+          "relevance_reason": "Direct filter condition. The query requires 'having at least 1000 views' which translates to Views >= 1000. This column provides the numerical data needed for this filter.",
+          "observations": "From exploration: Contains integer values with some users having 1000+ views. Non-null values exist and distribution supports the filter condition."
+        },
+        {
+          "column_name": "DisplayName",
+          "relevance_reason": "Likely needed for the final answer. The query asks 'Which user...' suggesting the answer should return user identifiers (names). This column provides human-readable user names.",
+          "observations": "From exploration: Contains text values representing user display names. Non-null values exist."
+        },
+        {
+          "column_name": "AccountId",
+          "relevance_reason": "Potential foreign key or alternative identifier. May be needed for joining with account-related tables or for additional user identification. Keep for safety as it could relate to post history tracking.",
+          "observations": "From exploration: Contains non-null values with distinct account IDs, suggesting it's a meaningful identifier."
+        }
+      ],
+      "table_summary": "The users table serves as the primary source for user information. It contains: 1) User identifiers (Id, DisplayName) needed for the answer, 2) The Views column for filtering users with ≥1000 views, and 3) Foreign keys (like AccountId) that may link to post-related tables to verify 'only one post history per post'. While this table doesn't contain post history data itself, it provides the essential user context and filtering criteria, and contains the keys needed to join with post history tables.",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'votes' table tracks voting activity in what appears to be a Q&A or forum system. It records who (UserId) voted on which post (PostId), what type of vote (VoteTypeId), when (CreationDate), and any bounty amount (BountyAmount). While it contains UserId and PostId which could be relevant for joining to other tables, it lacks the critical 'Views' data mentioned in the query (at least 1000 views) and doesn't directly contain 'post history' information beyond voting activity. The table appears to be a transactional record of votes rather than a source of post metadata like view counts.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Direct Result & Identification: Primary user identifier needed for final answer. The hint specifies 'user refers to UserId'."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct Result: Likely needed for final answer to show user names alongside IDs."
+          },
+          {
+            "column_name": "Views",
+            "relevance_reason": "Filtering: The query requires 'having at least 1000 views' which applies to user views (Users.Views >= 1000)."
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification & Linking: Primary key for posts, needed to join with postHistory and count posts per user."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Linking & Grouping: Foreign key to users table, needed to associate posts with their owners for user-level aggregation."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Filtering: Required for 'having at least 1000 views' condition on posts (posts.ViewCount >= 1000)."
+          }
+        ]
+      },
+      "postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification & Aggregation: Primary key for counting post history events per post to implement 'only one post history per post'."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Linking: Foreign key to posts table, essential for joining to filter by post views and count history per post."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Identification & Filtering: Identifies user who performed history action. Could be relevant if query refers to history creator rather than post owner."
+          },
+          {
+            "column_name": "PostHistoryTypeId",
+            "relevance_reason": "Filtering: May be needed to filter specific types of history events if 'only one post history' applies to certain types."
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostHistoryTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Views",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because the query is about 'post history', not comments. The 'only one post history per post' condition specifically refers to postHistory table, not comments."
+      },
+      {
+        "table": "comments",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not needed for post history analysis. The postHistory table already provides PostId for joining."
+      },
+      {
+        "table": "comments",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because the query focuses on post owners and post history, not commenters. The users table provides user identification for post owners."
+      },
+      {
+        "table": "posts",
+        "column": "PostTypeId",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't specify post type filtering. Could be kept for safety but not strictly required for core logic."
+      },
+      {
+        "table": "posts",
+        "column": "ParentId",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't mention post hierarchy. 'Post' likely refers to any post regardless of being question or answer."
+      },
+      {
+        "table": "users",
+        "column": "AccountId",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for joining or filtering. User identification is already covered by Id column."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for user identification - needed for final output"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct result - user identifier for output"
+          },
+          {
+            "column_name": "Reputation",
+            "relevance_reason": "Potential additional user attribute for output"
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Potential user attribute for output"
+          },
+          {
+            "column_name": "Views",
+            "relevance_reason": "Filtering - user views might be relevant for 'at least 1000 views' interpretation"
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for post identification - needed for joining with postHistory"
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Foreign key linking to users - needed to identify post owners"
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Filtering - condition 'at least 1000 views' requires this column"
+          },
+          {
+            "column_name": "PostTypeId",
+            "relevance_reason": "Potential filtering - might need to distinguish question vs answer posts"
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Potential additional post attribute"
+          },
+          {
+            "column_name": "Title",
+            "relevance_reason": "Potential post attribute for context"
+          },
+          {
+            "column_name": "Tags",
+            "relevance_reason": "Potential post attribute for context"
+          },
+          {
+            "column_name": "AnswerCount",
+            "relevance_reason": "Potential filtering or context"
+          },
+          {
+            "column_name": "CommentCount",
+            "relevance_reason": "Potential filtering or context"
+          },
+          {
+            "column_name": "FavoriteCount",
+            "relevance_reason": "Potential post attribute"
+          },
+          {
+            "column_name": "LastEditorUserId",
+            "relevance_reason": "Alternative user link - might be relevant for post history"
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Alternative user identifier"
+          }
+        ]
+      },
+      "postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for counting - needed to count post history events"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Foreign key linking to posts - needed for join"
+          },
+          {
+            "column_name": "PostHistoryTypeId",
+            "relevance_reason": "Alternative for counting or filtering specific history types"
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Foreign key linking to users - identifies who made the history change"
+          },
+          {
+            "column_name": "RevisionGUID",
+            "relevance_reason": "Alternative unique identifier for counting"
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Potential filtering by date"
+          },
+          {
+            "column_name": "Text",
+            "relevance_reason": "Potential content for context"
+          },
+          {
+            "column_name": "Comment",
+            "relevance_reason": "Potential content for context"
+          },
+          {
+            "column_name": "UserDisplayName",
+            "relevance_reason": "Alternative user identifier for history creator"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Text",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostHistoryTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "RevisionGUID",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Text",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Comment",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Title",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Tags",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AnswerCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CommentCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "FavoriteCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "LastEditorUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Reputation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Views",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because badges table is not relevant to the topic of post history and post views. The query focuses on posts and post history, not user badges."
+      },
+      {
+        "table": "badges",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because badges table is not relevant to the topic of post history and post views. User link exists in users and posts tables."
+      },
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not relevant to the topic of post history and post views. The query focuses on posts and their history, not comments."
+      },
+      {
+        "table": "comments",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not relevant to the topic of post history and post views. Post link exists in posts and postHistory tables."
+      },
+      {
+        "table": "comments",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not relevant to the topic of post history and post views. User link exists in users and posts tables."
+      },
+      {
+        "table": "postLinks",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because postLinks table is not relevant to the topic of post history and post views. The query focuses on individual posts and their history, not relationships between posts."
+      },
+      {
+        "table": "postLinks",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because postLinks table is not relevant to the topic of post history and post views. Post link exists in posts and postHistory tables."
+      },
+      {
+        "table": "tags",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because tags table is not relevant to the topic of post history and post views. The query focuses on users, posts, and post history, not tags."
+      },
+      {
+        "table": "votes",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because votes table is not relevant to the topic of post history and post views. The query focuses on posts and their history, not voting activity."
+      },
+      {
+        "table": "votes",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because votes table is not relevant to the topic of post history and post views. Post link exists in posts and postHistory tables."
+      },
+      {
+        "table": "votes",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because votes table is not relevant to the topic of post history and post views. User link exists in users and posts tables."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for user identification - needed for final output"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "User identifier for final output"
+          },
+          {
+            "column_name": "Reputation",
+            "relevance_reason": "User attribute for final output"
+          },
+          {
+            "column_name": "Views",
+            "relevance_reason": "User attribute for final output"
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for post identification - needed to join with postHistory"
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Foreign key linking to users - needed to identify post owners"
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Filtering column for 'at least 1000 views' condition"
+          },
+          {
+            "column_name": "PostTypeId",
+            "relevance_reason": "May be needed to filter post types"
+          },
+          {
+            "column_name": "Title",
+            "relevance_reason": "Post attribute that could be part of output"
+          }
+        ]
+      },
+      "postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for counting history events per post"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Foreign key linking to posts - needed for join"
+          },
+          {
+            "column_name": "PostHistoryTypeId",
+            "relevance_reason": "Alternative column for counting history events"
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "User who made history event - could be relevant for verification"
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "History timestamp - could be relevant for ordering"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostHistoryTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Title",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Reputation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Views",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but badges table is not relevant to the topic of post history and post views"
+      },
+      {
+        "table": "badges",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but badges table is not relevant to the topic of post history and post views"
+      },
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but comments table is not relevant to the topic of post history and post views"
+      },
+      {
+        "table": "comments",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but comments table is not relevant to the topic of post history and post views"
+      },
+      {
+        "table": "comments",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but comments table is not relevant to the topic of post history and post views"
+      },
+      {
+        "table": "postLinks",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but postLinks table is not relevant to the topic of post history and post views"
+      },
+      {
+        "table": "postLinks",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but postLinks table is not relevant to the topic of post history and post views"
+      },
+      {
+        "table": "tags",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but tags table is not relevant to the topic of post history and post views"
+      },
+      {
+        "table": "votes",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but votes table is not relevant to the topic of post history and post views"
+      },
+      {
+        "table": "votes",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but votes table is not relevant to the topic of post history and post views"
+      },
+      {
+        "table": "votes",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but votes table is not relevant to the topic of post history and post views"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entities representing users, posts, and post history events.\n2. Link users to their associated posts via the appropriate relationship.\n3. Link each post to its associated post history events via the appropriate relationship.\n4. For each post, count the number of associated post history events.\n5. Filter posts to only those where the count of post history events equals exactly one.\n6. Further filter posts to only those where the view count is at least 1000.\n7. Group the filtered posts by their associated user.\n8. For each user, count the number of posts that satisfy both conditions (single history event and high view count).\n9. Filter users to only those where the count of qualifying posts is greater than zero.\n10. Return the resulting list of users."
+}

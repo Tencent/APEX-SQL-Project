@@ -1,0 +1,887 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity containing loan information and filter records where the loan amount exceeds USD 300,000.\n2. Identify the entity containing account information and join it to the filtered loan entity using a common identifier (e.g., account ID).\n3. Identify the entity containing geographical information and join it to the account entity using a common identifier (e.g., district code or location ID).\n4. From the joined result set, select the distinct account identifier, district name, and region name.\n5. Return the final set of records containing the account ID, district, and region.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking database schema containing information about clients, accounts, loans, transactions, credit cards, and geographical districts. The core entities are clients who hold accounts, which can have associated loans, transactions, and dispositions. Geographical information is stored at the district level, linking to both clients and accounts.",
+    "query_specific_content_analysis": "The user requests 'account ID, district and region for loan amount greater than USD300,000.' This requires:\n1. **Filtering**: Identify loans with `amount > 300000`. The `financial.loan` table contains the `amount` (INTEGER) column for this filter and the `account_id` to link to the account.\n2. **Target Columns**: The final output needs:\n   - `account_id`: Found in `financial.account` and `financial.loan`.\n   - District Name: The hint states 'A2 contains district names'. This is column `A2` (TEXT) in `financial.district`.\n   - Region Name: The hint states 'A3 contains region names'. This is column `A3` (TEXT) in `financial.district`.\n3. **Join Logic**: To connect these pieces:\n   - `financial.loan` is filtered by `amount` and provides the `account_id`.\n   - `financial.account` contains the `account_id` (for selection) and the `district_id` (to link to geography).\n   - `financial.district` contains the `district_id` (to join), `A2` (district name), and `A3` (region name).\n4. **Potential Columns for Safety**:\n   - **Entity Identification**: `account_id` (in loan, account, disp, order, trans), `loan_id`, `district_id` (in account, client, district).\n   - **Location Attributes**: All columns in `financial.district` related to location (`A2`, `A3`) and its ID (`district_id`).\n   - **Loan Filtering**: `loan.amount` is primary. Other loan columns (`status`, `duration`, `payments`) are not requested but are related to the loan topic.\n   - **Account Linking**: `account.district_id` is the critical foreign key. Other account columns (`frequency`, `date`) are not directly relevant.\n   - **Bridge Tables**: The `financial.disp` table connects `account` and `client` via `account_id` and `client_id`, but is not needed for this query as the path from `loan` to `district` is direct via `account`. However, its `account_id` and `client_id` are relevant entity IDs.\n   - **Other Tables**: `financial.client`, `financial.card`, `financial.order`, `financial.trans` are not relevant to the topic of loans, accounts, and district/region information.",
+    "table_functions": {
+      "financial.loan": "Acts as both a Filtering Table (contains the `amount` column for the WHERE clause `amount > 300000`) and a source for the linking key `account_id`.",
+      "financial.account": "Acts as a Bridge Table connecting the filtered loans (`loan.account_id`) to geographical data (`account.district_id`). It also provides the `account_id` for the final SELECT list.",
+      "financial.district": "Acts as a Target Table, providing the final output columns `A2` (district name) and `A3` (region name). It is joined via `district_id`.",
+      "financial.disp": "Not a primary table for this query's logical path. However, it is a Bridge Table in the broader schema, connecting `financial.account` and `financial.client` via `account_id` and `client_id`. Its columns (`disp_id`, `client_id`, `account_id`, `type`) are entity identifiers.",
+      "financial.client": "Not directly relevant for this query. Contains client details and a `district_id`, but the required geographical link is already provided through the `account` table.",
+      "financial.card": "Not relevant to the query topic (loans).",
+      "financial.order": "Not relevant to the query topic (loans).",
+      "financial.trans": "Not relevant to the query topic (loans)."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the primary key needed to join with the loan table to filter loans > USD300,000. It's also required in the final SELECT list as 'account ID'.",
+          "observations": "Based on schema, account_id is INTEGER type and represents the unique identifier for accounts. Should be fully populated and unique."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This is the foreign key needed to join with geographical tables (A2 for district names, A3 for region names). It serves as the bridge to get district and region information.",
+          "observations": "Based on schema, district_id is INTEGER type representing location of branch. Should be populated to enable joins with geographical tables."
+        }
+      ],
+      "table_summary": "The 'account' table serves as a critical bridge table that connects loan data (via account_id) to geographical data (via district_id). It provides the account_id for the final output and the district_id needed to retrieve district and region names from other tables. While it doesn't directly contain loan amounts or geographical names, it contains the essential foreign keys required to join the relevant tables together to answer the query.",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'card' table contains information about credit cards (junior, classic, gold types) with issue dates and links to dispositions. It does not contain any loan-related data, account IDs, district/region information, or loan amounts. The table is semantically about credit cards, not loans, and cannot serve as a bridge to loan data since it lacks the necessary foreign keys or attributes related to the query requirements.",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "This is a unique identifier for clients. While the query asks for account ID, client_id may be needed as a bridge to connect accounts to clients, and potentially to loans through intermediate tables.",
+          "observations": "From schema: client_id is a unique number that identifies a client in the financial table. Likely serves as a primary key for client records."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This column links clients to geographical districts. The query requires 'district' and 'region' information. According to the hint, A2 contains district names and A3 contains region names. This district_id could be used to join with A2 to get district names, and potentially to A3 for region names.",
+          "observations": "From schema: The location of branch column in the client table is an integer that represents the location of the branch. This appears to be a foreign key to district information tables."
+        }
+      ],
+      "table_summary": "The 'client' table contains client demographic information (gender, birth_date) and a district_id that links clients to geographical locations. While the table doesn't directly contain account IDs, loan amounts, district names, or region names, it serves as a potential bridge table. The district_id column is particularly relevant as it can connect to tables containing district names (A2) and region names (A3), which are required by the query. The client_id may be needed to link accounts to clients if the database schema requires this connection path.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is a critical foreign key that connects to the account table, which likely contains loan information. The query asks for 'account ID' as part of the output, and this column provides the identifier needed to link to loan data and potentially to district/region information through other tables.",
+          "observations": "Based on schema description, this column represents account IDs and is a foreign key to the account table. It's populated (not NULL) and serves as a bridge between clients and accounts."
+        },
+        {
+          "column_name": "client_id",
+          "relevance_reason": "This foreign key connects to the client table, which may link to district and region information. Since the hint mentions 'A2 contains district names and A3 contains region names', and these are likely client-related tables, client_id is essential for joining to obtain district and region data.",
+          "observations": "Based on schema description, this column represents client IDs and is a foreign key to the client table. It enables linking to client information that may contain location data."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "This column indicates disposition type ('OWNER', 'USER', 'DISPONENT') which may be relevant for filtering or understanding account relationships. If the query requires filtering by account holder type or understanding account ownership for loan qualification, this column could be important.",
+          "observations": "Based on schema description, contains values 'OWNER', 'USER', and 'DISPONENT' representing different types of account dispositions."
+        },
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "This is the primary key of the disposition table and may be needed for unique identification of disposition records, especially if there are multiple dispositions per account or client. While not directly mentioned in the query, it's important for table integrity and may be used in joins or subqueries.",
+          "observations": "Based on schema description, this is a unique identifier for disposition records in the table."
+        }
+      ],
+      "table_summary": "The 'disp' table is a bridge table that connects accounts to clients through disposition relationships. It contains account_id (needed for loan filtering), client_id (needed for district/region lookup via client tables), and type information about account dispositions. While it doesn't directly contain loan amounts, district names, or region names, it provides the essential linking keys to reach tables that do contain this information. The table's role is critical for connecting financial account data (where loan amounts would be stored) with client/location data (where district and region would be stored).",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This is the primary key/foreign key that will be used to join with other tables (likely account or loan tables) to connect account information with district information. The user question requires linking account data with district/region data.",
+          "observations": "Column exists as INTEGER type and appears to be the primary identifier for districts. No exploration results available to confirm data quality."
+        },
+        {
+          "column_name": "A2",
+          "relevance_reason": "Contains district names, which is one of the three required output columns in the user question ('Provide the account ID, district and region').",
+          "observations": "According to the hint, A2 contains district names. No exploration results available to confirm distinct values or data quality."
+        },
+        {
+          "column_name": "A3",
+          "relevance_reason": "Contains region names, which is one of the three required output columns in the user question ('Provide the account ID, district and region').",
+          "observations": "According to the hint, A3 contains region names. No exploration results available to confirm distinct values or data quality."
+        }
+      ],
+      "table_summary": "The district table is a geographic dimension table that contains district and region information. It serves as a lookup/reference table that can be joined via district_id to other tables (likely account or loan tables) to provide the district and region names required in the query output. While it doesn't contain account IDs or loan amounts directly, it provides essential geographic context that must be joined to transaction data.",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the primary linking key needed to join with other tables that contain district and region information. The query specifically asks for 'account ID' which must come from this table.",
+          "observations": "Based on schema, account_id is an integer column that identifies accounts. It serves as a foreign key to connect with account-related tables."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "This column is essential for filtering loans greater than USD300,000. The query requires 'loan amount greater than USD300,000' which directly uses this column in a WHERE clause.",
+          "observations": "Based on schema, amount is an integer column representing the approved loan amount in US dollars. It supports the > 300000 filter condition."
+        },
+        {
+          "column_name": "loan_id",
+          "relevance_reason": "This is the primary key for identifying individual loans. While not directly requested, it may be needed for counting distinct loans or ensuring uniqueness in results.",
+          "observations": "Based on schema, loan_id is an integer column that uniquely identifies loan data."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "May be relevant if temporal filtering is needed (e.g., recent loans only). While not specified in the query, it could be relevant for additional context.",
+          "observations": "Based on schema, date is a DATE column representing when loans are approved."
+        },
+        {
+          "column_name": "duration",
+          "relevance_reason": "Could be relevant for additional analysis of loan characteristics, though not directly requested in the query.",
+          "observations": "Based on schema, duration is an integer column representing loan duration in months."
+        },
+        {
+          "column_name": "payments",
+          "relevance_reason": "Could be relevant for understanding loan repayment terms, though not directly requested in the query.",
+          "observations": "Based on schema, payments is a REAL column representing monthly payment amounts."
+        },
+        {
+          "column_name": "status",
+          "relevance_reason": "Could be relevant for filtering by loan status (e.g., only active loans, only completed loans). While not specified, it could be useful for additional filtering.",
+          "observations": "Based on schema, status is a TEXT column with values 'D', 'B', 'C', 'A' representing different repayment states."
+        }
+      ],
+      "table_summary": "The 'loan' table is critically relevant as it serves two essential roles: 1) It contains the 'amount' column needed to filter loans greater than USD300,000, and 2) It provides the 'account_id' which is the linking key required to join with other tables that contain the requested district and region information (as hinted: 'A2 contains district names and A3 contains region names'). This table acts as both a filter source and a bridge table.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "The query specifically requests 'account ID' as part of the output. This column contains the account identifier needed to answer the user's question.",
+          "observations": "Column contains integer values representing account IDs, appears to be a foreign key that could link to other tables containing district and region information."
+        },
+        {
+          "column_name": "k_symbol",
+          "relevance_reason": "The query asks for 'loan amount' specifically. This column contains payment characterization including 'UVER' which stands for loan payment, allowing us to filter for loan-related transactions.",
+          "observations": "Contains values like 'UVER' (loan payment), 'POJISTNE' (insurance), 'SIPO' (household), 'LEASING' (leasing). 'UVER' value directly corresponds to loan payments."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "The query requires filtering for amounts 'greater than USD300,000'. This column contains the transaction amounts needed to apply this filter.",
+          "observations": "Contains real number values representing transaction amounts. Can be used to filter for amounts > 300,000 as specified in the query."
+        },
+        {
+          "column_name": "order_id",
+          "relevance_reason": "Primary key that uniquely identifies orders. May be needed for counting distinct loan transactions or joining with other tables.",
+          "observations": "Integer column serving as unique identifier for each order record."
+        },
+        {
+          "column_name": "bank_to",
+          "relevance_reason": "The hint mentions 'A2 contains district names' - this column contains bank codes (OP, UV, KL) that might relate to district information or serve as a bridge to location tables.",
+          "observations": "Contains text values 'OP', 'UV', 'KL' - could potentially map to districts or regions as hinted."
+        }
+      ],
+      "table_summary": "The 'order' table contains financial transaction records including loan payments (k_symbol = 'UVER'). It provides the account_id needed for the output, the amount for filtering (>300,000), and loan identification via k_symbol. While it doesn't directly contain district and region information, it has account_id and bank_to columns that could serve as foreign keys to join with other tables that contain the missing location data (district and region).",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'trans' table is a financial transaction table that records various banking transactions including credits, withdrawals, and specific payments like loan payments. While it contains account_id (needed for the query) and amount (for filtering), it lacks the critical district and region information requested. The hint indicates that A2 contains district names and A3 contains region names, suggesting these are in other tables. This table could potentially serve as a bridge to find accounts with large loan payments, but it cannot provide the complete answer without joining to tables containing geographic information.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Identification: Primary key for unique loan identification"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking: Foreign key to connect to account table; also Direct Result: requested as 'account ID' in output"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Filtering: Required for WHERE clause 'amount > 300000'"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Potential Filtering: Could be used for temporal filtering if needed"
+          },
+          {
+            "column_name": "duration",
+            "relevance_reason": "Potential Filtering: Could be used for additional loan characteristic filtering"
+          },
+          {
+            "column_name": "payments",
+            "relevance_reason": "Potential Filtering: Could be used for additional loan characteristic filtering"
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Potential Filtering: Could be used to filter by loan status (e.g., only active loans)"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking: Primary key to join with loan table; also Direct Result: requested as 'account ID' in output"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking: Foreign key to connect to district table for geographic information"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Potential Filtering: Could be used for account characteristic filtering"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Potential Filtering: Could be used for temporal filtering of account creation"
+          }
+        ]
+      },
+      "district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking: Primary key to join with account table"
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Direct Result: Contains district names as per hint"
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Direct Result: Contains region names as per hint"
+          },
+          {
+            "column_name": "A4",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "A5",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "A6",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "A7",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "A8",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "A9",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "A10",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "A11",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "A12",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "A13",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "A14",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "A15",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "A16",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification: Primary key for unique disposition identification"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking: Foreign key to connect to client table (alternative path to district)"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking: Foreign key to connect to account table (alternative path)"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Potential Filtering: Could be used to filter by account holder type (OWNER/USER/DISPONENT)"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking: Primary key to join with disp table (alternative path)"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking: Foreign key to connect to district table (alternative geographic path)"
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Potential Filtering: Could be used for demographic filtering"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A4",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A5",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A6",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A7",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A8",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A9",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A10",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A11",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A12",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A13",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A14",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A15",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A16",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "duration",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "payments",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "order",
+        "column": "all columns",
+        "reject_reason": "Originally marked relevant, but rejected because: The 'order' table contains payment orders (including loan payments), not loan origination data. The query specifically asks for 'loan amount greater than USD300,000', which refers to loan principal amounts, not payment amounts. The loan table contains the actual loan amounts, making the order table unnecessary for this query."
+      },
+      {
+        "table": "card",
+        "column": "all columns",
+        "reject_reason": "Originally marked irrelevant, confirmed: Contains credit card information only, no loan amounts or geographic data."
+      },
+      {
+        "table": "trans",
+        "column": "all columns",
+        "reject_reason": "Originally marked irrelevant, confirmed: Contains transaction records, not loan origination data with geographic information."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Identification - Primary key for loan table"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to connect to account table"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Filtering - Required for WHERE clause: amount > 300000"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Direct Result & Linking - Requested in output and links to loan table"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking - Foreign key to connect to district table"
+          }
+        ]
+      },
+      "district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking - Primary key to join with account table"
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Direct Result - District name as per hint"
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Direct Result - Region name as per hint"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "account",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "account",
+        "column": "frequency",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "loan",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "loan",
+        "column": "duration",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "loan",
+        "column": "payments",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "loan",
+        "column": "status",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A4",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A5",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A6",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A7",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A8",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A9",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A10",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A11",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A12",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A13",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A14",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A15",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      },
+      {
+        "table": "district",
+        "column": "A16",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for filtering, linking, or output"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity containing loan information and filter records where the loan amount exceeds USD 300,000.\n2. Identify the entity containing account information and join it to the filtered loan entity using a common identifier (e.g., account ID).\n3. Identify the entity containing geographical information and join it to the account entity using a common identifier (e.g., district code or location ID).\n4. From the joined result set, select the distinct account identifier, district name, and region name.\n5. Return the final set of records containing the account ID, district, and region."
+}

@@ -1,0 +1,468 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the set of all bonds in the dataset.\n2. For each bond, determine the combination of elements from the two connected atoms.\n3. Group all bonds by their unique element combination.\n4. Count the frequency (number of bonds) in each group.\n5. Identify the element combination with the highest frequency count.\n6. Calculate the total number of bonds in the dataset.\n7. Compute the percentage by dividing the highest frequency count by the total number of bonds and multiplying by 100.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "toxicology.atom",
+      "toxicology.bond",
+      "toxicology.connected",
+      "toxicology.molecule"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a toxicology database tracking molecules, their constituent atoms, and the bonds connecting those atoms. The system has four core tables: 1) 'molecule' stores basic molecule information and a carcinogenicity label. 2) 'atom' stores each atom within a molecule, including its element type. 3) 'bond' stores each bond within a molecule, including its type. 4) 'connected' is a junction table that explicitly links each bond to the two atoms it connects. The schema allows for reconstructing molecular structures by joining these tables.",
+    "query_specific_content_analysis": "The query asks: 'What percentage of bonds have the most common combination of atoms' elements?' This requires analyzing the element pairs for all bonds. The logical steps and required database elements are:\n1. **Identify all bonds**: The primary entity is a 'bond', identified by `bond.bond_id`. The total count of bonds is needed for the final percentage.\n2. **For each bond, get its two connected atoms**: The `connected` table links `bond_id` to `atom_id` and `atom_id2`. This is the critical bridge.\n3. **For each atom, get its element**: The `atom.element` column provides the chemical element (e.g., 'c', 'o', 'h'). We need the element for both atoms in the bond.\n4. **Form a unique element combination per bond**: This involves creating a pair (or sorted pair) from the two `element` values. This is a derived attribute, not a direct column.\n5. **Group bonds by element combination and count frequencies**: This is an aggregation step.\n6. **Find the maximum frequency**: This identifies the 'most common combination'.\n7. **Calculate the percentage**: (Max Frequency / Total Bond Count) * 100.\n\n**Key Columns for Identification & Filtering**:\n- **Bond Identification**: `bond.bond_id` (primary), `connected.bond_id` (foreign key).\n- **Atom Identification for Joins/Filtering**: `atom.atom_id` (primary), `connected.atom_id`, `connected.atom_id2`. All are needed to correctly link bonds to their specific atoms.\n- **Element Data (Core Filter/Target)**: `atom.element`. This is the target attribute for forming the combinations.\n- **Potential Auxiliary Keys**: `molecule_id` appears in `bond`, `atom`, and `molecule`. While the query is about bonds globally, `molecule_id` could be relevant if filtering by molecule properties were introduced, but it is not required for the core logic. It is kept for safety as a potential grouping or filtering dimension.\n- **Other Columns**: `bond.bond_type` and `molecule.label` are not directly relevant to the topic of 'atoms' elements' and can be considered out of scope for this specific calculation.",
+    "table_functions": {
+      "toxicology.bond": "Acts as a **Target Table** and a **Filtering Table**. It contains the primary list of all `bond_id` values needed to establish the total bond count (target). It also provides the `molecule_id` which, while not directly used in the core calculation, is a key attribute of a bond and could be used for filtering or grouping.",
+      "toxicology.connected": "Acts as a **Critical Bridge Table** connecting the `bond` table to the `atom` table. It does not contain semantic data about elements or bond types but is essential for linking each `bond_id` to its two constituent atoms (`atom_id` and `atom_id2`). Without this table, we cannot determine which atoms form each bond.",
+      "toxicology.atom": "Acts as a **Target Table** and a **Filtering Table**. It contains the `element` column, which is the core semantic data needed to form the 'combination of atoms' elements'. It also provides the `atom_id` (and `molecule_id`) necessary for joining with the `connected` table to associate each bond with its correct element data.",
+      "toxicology.molecule": "Acts as a **Potential Filtering Table** only. For this specific query about global bond percentages, it is not required. However, it contains `molecule_id` and `label` (carcinogenicity), which could be used if the query were scoped to a subset of molecules (e.g., 'percentage of bonds in carcinogenic molecules...'). Its role is minimal here but it's noted for completeness."
+    }
+  },
+  "table_exploration": {
+    "toxicology.atom": {
+      "table_full_name": "toxicology.atom",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "atom_id",
+          "relevance_reason": "Primary identifier for atoms; essential for joining with bond/connected table to associate bonds with their constituent atoms' elements. The query requires linking bonds to their atoms to determine element combinations.",
+          "observations": "Unique identifier following TRXXX_i pattern; no duplicates found; fully populated (no NULLs)."
+        },
+        {
+          "column_name": "element",
+          "relevance_reason": "Core semantic data needed to form 'combination of atoms' elements'. The query asks about combinations of elements in bonds, so this column provides the elemental composition of each atom.",
+          "observations": "Contains chemical element symbols (c, h, o, n, etc.); 15 distinct elements; fully populated (no NULLs)."
+        },
+        {
+          "column_name": "molecule_id",
+          "relevance_reason": "Identifies which molecule each atom belongs to; potentially useful for grouping atoms that form bonds within the same molecule. Bonds typically connect atoms within the same molecule.",
+          "observations": "Follows TRXXX pattern; each atom belongs to exactly one molecule; fully populated (no NULLs)."
+        }
+      ],
+      "table_summary": "The 'atom' table contains the fundamental chemical element data for each atom in the toxicology database. It provides the essential 'element' attribute needed to determine what combinations of elements exist in bonds, along with the 'atom_id' required to join with bond/connection tables. This table serves as both a target table (providing the element data) and a filtering table (enabling identification of which atoms participate in which bonds).",
+      "exploration_log": []
+    },
+    "toxicology.bond": {
+      "table_full_name": "toxicology.bond",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "bond_id",
+          "relevance_reason": "Primary identifier for bonds. Contains atom identifiers in format 'TRxxx_A1_A2' where A1 and A2 are atom IDs needed to determine atom elements. Essential for counting total bonds and identifying atom pairs.",
+          "observations": "Unique identifier with format containing molecule ID and two atom IDs separated by underscores."
+        },
+        {
+          "column_name": "molecule_id",
+          "relevance_reason": "Foreign key to molecule table. While not directly used in core calculation, provides context for bonds and could be used for filtering or grouping bonds by molecule.",
+          "observations": "Identifies the molecule containing each bond, matches the molecule part in bond_id."
+        },
+        {
+          "column_name": "bond_type",
+          "relevance_reason": "Describes bond type (single, double, triple). Could potentially be relevant if the query involves bond characteristics, though the question focuses on atom elements rather than bond types.",
+          "observations": "Contains values '#', '=', '-' representing triple, double, and single bonds respectively."
+        }
+      ],
+      "table_summary": "The bond table is CRITICALLY RELEVANT as it contains the complete list of all bonds (bond_id) needed to establish the total bond count denominator. More importantly, the bond_id format contains atom identifiers (A1 and A2) which are essential for determining atom element combinations. This table serves as both a Target Table (providing bond count) and a Bridge Table (containing atom IDs that must be joined to an atom table to get element information).",
+      "exploration_log": []
+    },
+    "toxicology.connected": {
+      "table_full_name": "toxicology.connected",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "bond_id",
+          "relevance_reason": "Essential for identifying and counting distinct bonds. The query asks about 'percentage of bonds', so we need to know which bonds exist and count them.",
+          "observations": "Contains unique identifiers for bonds (e.g., TR496_20_76, TR201_12_13). This column is the primary entity identifier for bonds in this table."
+        },
+        {
+          "column_name": "atom_id",
+          "relevance_reason": "Critical foreign key that links to the atom table to get element information for the first atom in each bond. Needed to determine atom combinations.",
+          "observations": "Contains identifiers for the first atom in each bond (e.g., TR242_29, TR006_27). This is half of the atom combination needed for the query."
+        },
+        {
+          "column_name": "atom_id2",
+          "relevance_reason": "Critical foreign key that links to the atom table to get element information for the second atom in each bond. Needed to determine atom combinations.",
+          "observations": "Contains identifiers for the second atom in each bond (e.g., TR400_3, TR403_4). This completes the atom combination needed for the query."
+        }
+      ],
+      "table_summary": "This table serves as a critical bridge table that connects bonds to their constituent atoms. It contains exactly one row per bond, with each bond_id linked to two atom_ids (atom_id and atom_id2). While it doesn't directly contain element information, it provides the essential relationships needed to join with the atom table to retrieve element data for each atom, which is required to determine the most common combination of atoms' elements.",
+      "exploration_log": []
+    },
+    "toxicology.molecule": {
+      "table_full_name": "toxicology.molecule",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'molecule' table contains information about molecules (molecule_id) and their carcinogenicity labels (label). It does not contain any bond information, atom information, or element data needed to answer the query about bond percentages based on atom element combinations.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "atom": {
+        "relevant_columns": [
+          {
+            "column_name": "atom_id",
+            "relevance_reason": "Primary identifier for atoms; essential for extracting atom information from bond_id format and for joining with other tables if needed. Required for identification."
+          },
+          {
+            "column_name": "element",
+            "relevance_reason": "Core semantic data needed to form 'combination of atoms' elements'. Required for grouping bonds by element combinations and for the final calculation."
+          }
+        ]
+      },
+      "bond": {
+        "relevant_columns": [
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Primary identifier for bonds; contains atom identifiers in format 'TRxxx_A1_A2' where A1 and A2 are atom IDs needed to determine atom elements. Essential for counting total bonds and identifying atom pairs."
+          }
+        ]
+      },
+      "connected": {
+        "relevant_columns": [
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Foreign key linking to bond table; essential for joining bonds to their constituent atoms. Required for linking."
+          },
+          {
+            "column_name": "atom_id",
+            "relevance_reason": "Foreign key linking to atom table for first atom in bond; needed to retrieve element data for that atom. Required for linking and filtering."
+          },
+          {
+            "column_name": "atom_id2",
+            "relevance_reason": "Foreign key linking to atom table for second atom in bond; needed to retrieve element data for that atom. Required for linking and filtering."
+          }
+        ]
+      },
+      "toxicology.atom": {
+        "relevant_columns": [
+          {
+            "column_name": "atom_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "element",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.bond": {
+        "relevant_columns": [
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.connected": {
+        "relevant_columns": [
+          {
+            "column_name": "atom_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "atom_id2",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "atom",
+        "column": "molecule_id",
+        "reject_reason": "Originally marked relevant, but rejected because the query asks about global bond percentages across all molecules, not filtered or grouped by molecule. While bonds connect atoms within the same molecule, molecule_id is not needed for the core logic of determining element combinations per bond and calculating the percentage."
+      },
+      {
+        "table": "bond",
+        "column": "molecule_id",
+        "reject_reason": "Originally marked relevant, but rejected because the query does not require filtering or grouping by molecule. The bond_id alone is sufficient for counting bonds and extracting atom information. molecule_id is redundant for the core calculation."
+      },
+      {
+        "table": "bond",
+        "column": "bond_type",
+        "reject_reason": "Originally marked relevant, but rejected because the query specifically asks about 'combination of atoms' elements', not about bond characteristics. Bond type (#, =, -) is irrelevant to determining element combinations or calculating the percentage."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "atom": {
+        "relevant_columns": [
+          {
+            "column_name": "atom_id",
+            "relevance_reason": "Primary key for atom identification and joining with connected table"
+          },
+          {
+            "column_name": "element",
+            "relevance_reason": "Core data needed to form element combinations for bonds"
+          },
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Foreign key to molecule table; kept for potential filtering/grouping paths"
+          }
+        ]
+      },
+      "bond": {
+        "relevant_columns": [
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Primary key for bond identification and total bond count"
+          },
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Foreign key to molecule table; kept for potential filtering/grouping paths"
+          }
+        ]
+      },
+      "connected": {
+        "relevant_columns": [
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Foreign key to bond table; essential for linking bonds to atoms"
+          },
+          {
+            "column_name": "atom_id",
+            "relevance_reason": "Foreign key to atom table; first atom in the bond"
+          },
+          {
+            "column_name": "atom_id2",
+            "relevance_reason": "Foreign key to atom table; second atom in the bond"
+          }
+        ]
+      },
+      "molecule": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Primary key; kept as potential filtering dimension"
+          },
+          {
+            "column_name": "label",
+            "relevance_reason": "Carcinogenicity status; kept for potential filtering if query scope expands"
+          }
+        ]
+      },
+      "toxicology.atom": {
+        "relevant_columns": [
+          {
+            "column_name": "atom_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "element",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.bond": {
+        "relevant_columns": [
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.connected": {
+        "relevant_columns": [
+          {
+            "column_name": "atom_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "atom_id2",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.molecule": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "label",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "bond",
+        "column": "bond_type",
+        "reject_reason": "Originally considered potentially relevant, but the query specifically asks about 'combination of atoms' elements' not bond types. Bond type ('#', '=', '-') is unrelated to element combinations and serves no functional purpose for this calculation."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "bond": {
+        "relevant_columns": [
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Primary key for bond identification and counting total bonds (12,379 bonds total)"
+          },
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Foreign key to molecule table; kept for potential filtering/grouping"
+          }
+        ]
+      },
+      "connected": {
+        "relevant_columns": [
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Foreign key to bond table; essential for linking bonds to atoms"
+          },
+          {
+            "column_name": "atom_id",
+            "relevance_reason": "Foreign key to atom table; identifies first atom in bond"
+          },
+          {
+            "column_name": "atom_id2",
+            "relevance_reason": "Foreign key to atom table; identifies second atom in bond"
+          }
+        ]
+      },
+      "atom": {
+        "relevant_columns": [
+          {
+            "column_name": "atom_id",
+            "relevance_reason": "Primary key for atom identification; needed for joins with connected table"
+          },
+          {
+            "column_name": "element",
+            "relevance_reason": "Core attribute for forming element combinations per bond (values: 'c', 'cl', 'o', 'h', etc.)"
+          }
+        ]
+      },
+      "toxicology.atom": {
+        "relevant_columns": [
+          {
+            "column_name": "atom_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "element",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.bond": {
+        "relevant_columns": [
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.connected": {
+        "relevant_columns": [
+          {
+            "column_name": "atom_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "atom_id2",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "bond_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "toxicology.molecule": {
+        "relevant_columns": [
+          {
+            "column_name": "molecule_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "bond",
+        "column": "bond_type",
+        "reject_reason": "Originally marked relevant in schema status, but rejected because bond type is not required for determining element combinations. The query specifically asks about 'atoms' elements', not bond types."
+      },
+      {
+        "table": "atom",
+        "column": "molecule_id",
+        "reject_reason": "Originally marked relevant, but rejected because molecule-level filtering is not required for the global bond percentage calculation. The query asks about bonds across all molecules."
+      },
+      {
+        "table": "molecule",
+        "column": "molecule_id",
+        "reject_reason": "Originally marked relevant, but rejected because molecule-level filtering is not required for the global bond percentage calculation."
+      },
+      {
+        "table": "molecule",
+        "column": "label",
+        "reject_reason": "Originally marked relevant, but rejected because carcinogenicity filtering is not required for the global bond percentage calculation."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the set of all bonds in the dataset.\n2. For each bond, determine the combination of elements from the two connected atoms.\n3. Group all bonds by their unique element combination.\n4. Count the frequency (number of bonds) in each group.\n5. Identify the element combination with the highest frequency count.\n6. Calculate the total number of bonds in the dataset.\n7. Compute the percentage by dividing the highest frequency count by the total number of bonds and multiplying by 100."
+}

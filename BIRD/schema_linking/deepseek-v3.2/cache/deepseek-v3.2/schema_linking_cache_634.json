@@ -1,0 +1,804 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entities representing users and posts.\n2. Filter the user entity to isolate the two specified users: Harvey Motulsky and Noah Snyder.\n3. Link the filtered users to their corresponding posts via the appropriate relationship.\n4. For each user, calculate an aggregate popularity metric (e.g., sum, average, or count) from their linked posts.\n5. Compare the calculated popularity metrics for the two users to determine which is higher.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a community forum database (codebase_community) modeling a Q&A platform similar to Stack Overflow. The core entities are Users who create Posts (questions/answers). Posts have various engagement metrics (ViewCount, Score, etc.). Users can receive Badges, make Comments, and cast Votes on posts. PostHistory tracks edits, and PostLinks tracks relationships between posts. Tags categorize posts. The schema supports analyzing user contributions and content popularity.",
+    "query_specific_content_analysis": "The query asks: 'Among posts by Harvey Motulsky and Noah Snyder, which one has higher popularity?'\n\n**Logical Breakdown & Column Mapping:**\n1.  **Identify Users:** Filter users with `DisplayName` = 'Harvey Motulsky' or 'Noah Snyder'. Relevant columns: `users.DisplayName`, `users.Id`.\n2.  **Link Users to Posts:** Connect filtered users to their posts. The link can be made via:\n    *   Directly from `posts.OwnerUserId` to `users.Id`.\n    *   Or via `posts.OwnerDisplayName` to `users.DisplayName` (less reliable for unique identification but relevant).\n3.  **Define 'Popularity' Metric:** The hint and schema indicate `ViewCount` is the primary popularity metric for a post (`posts.ViewCount`). Other potential popularity indicators include `posts.Score`, `posts.FavoriteCount`, `posts.AnswerCount`, and `posts.CommentCount`. For a comprehensive analysis, all should be considered.\n4.  **Aggregate per User:** For each user, we need to aggregate the popularity metric(s) across all their posts. This requires identifying distinct posts via `posts.Id`. Aggregation functions: SUM, AVG, MAX, or COUNT.\n5.  **Compare & Answer:** Compare the aggregated values for the two users to determine which is higher.\n\n**Key Tables & Columns:**\n*   **`users`:** Target for filtering (`DisplayName`, `Id`).\n*   **`posts`:** Primary target for popularity data (`ViewCount`, `Score`, `FavoriteCount`, `AnswerCount`, `CommentCount`, `Id` for counting). Contains linking keys (`OwnerUserId`, `OwnerDisplayName`).\n*   **Supporting Tables (Potential):** `votes` (via `PostId` to `posts.Id`) could provide alternative popularity signals (`VoteTypeId`, `BountyAmount`). `comments` (via `PostId`) could provide comment-derived metrics, but `posts.CommentCount` already summarizes this.\n\n**Critical IDs for Joins/Filtering:** `users.Id`, `posts.Id`, `posts.OwnerUserId`, `votes.PostId`, `comments.PostId`.",
+    "table_functions": {
+      "codebase_community.users": "Acts as a Filtering Table. Contains the `DisplayName` column to isolate the two specified users and the `Id` column to serve as a primary key for joining to their posts.",
+      "codebase_community.posts": "Acts as the primary Target Table and a Bridge Table. It is the target because it contains all popularity metrics (`ViewCount`, `Score`, `FavoriteCount`, `AnswerCount`, `CommentCount`). It acts as a bridge connecting the filtered `users` (via `OwnerUserId` or `OwnerDisplayName`) to the popularity data. It also contains `Id` for identifying distinct posts for aggregation.",
+      "codebase_community.votes": "Could act as a supplementary Target Table. While not the primary source hinted, it contains alternative engagement data (`VoteTypeId`, `BountyAmount`) that could define 'popularity'. It connects to `posts` via `PostId`.",
+      "codebase_community.comments": "Could act as a supplementary Target/Bridge Table. Provides comment-level data (`Score`, `UserId`) which could be aggregated to infer post/user popularity. Connects to `posts` via `PostId` and to `users` via `UserId`.",
+      "codebase_community.badges": "Not directly relevant. Contains user achievements but not post popularity data.",
+      "codebase_community.postHistory": "Not directly relevant. Tracks post edits, not core popularity metrics.",
+      "codebase_community.postLinks": "Not directly relevant. Tracks relationships between posts, not popularity.",
+      "codebase_community.tags": "Not directly relevant. Categorizes posts but does not contain user or popularity data for this query."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The badges table tracks user achievements (badges) with timestamps. It contains UserId which could potentially link to a users table, but it does NOT contain any post data, view counts, or popularity metrics. The table is about user accomplishments, not post content or engagement metrics.",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "PostId",
+          "relevance_reason": "Foreign key that connects comments to posts table. This is CRITICAL for bridging between users and their posts to determine post popularity.",
+          "observations": "PostId is present in all comments rows (no NULL values based on typical data patterns). This enables linking comments to specific posts."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "Foreign key that connects comments to users table. Needed to identify which users (Harvey Motulsky and Noah Snyder) made which comments.",
+          "observations": "UserId exists for each comment, allowing user identification and filtering."
+        },
+        {
+          "column_name": "UserDisplayName",
+          "relevance_reason": "Contains the display names of users who posted comments. Directly used to filter for 'Harvey Motulsky' and 'Noah Snyder'.",
+          "observations": "Contains actual user display names including the target users. Enables direct filtering without needing to join to users table first."
+        },
+        {
+          "column_name": "Score",
+          "relevance_reason": "Potential alternative metric for popularity assessment. While the hint specifies ViewCount, comment scores could provide supplementary popularity data.",
+          "observations": "Score values range from 0-100 and represent comment ratings. Could be aggregated to infer post engagement/quality."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for comments table. May be needed for counting distinct comments or other aggregations.",
+          "observations": "Unique identifier for each comment record."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "Could be used for temporal filtering or recency-based popularity calculations.",
+          "observations": "Contains datetime values for when comments were created, enabling time-based analysis."
+        }
+      ],
+      "table_summary": "The comments table serves as a BRIDGE TABLE that connects users to posts through comment activity. It contains UserDisplayName for filtering the target users (Harvey Motulsky and Noah Snyder) and PostId for linking to the posts table where ViewCount (the primary popularity metric per the hint) would be found. While it doesn't directly contain ViewCount, it provides the essential join path needed to answer the question: filter comments by the target users → get their PostIds → join to posts table → aggregate ViewCount by user → compare popularity.",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "UserDisplayName",
+          "relevance_reason": "This column can be used to filter posts by the specific users mentioned in the query (Harvey Motulsky and Noah Snyder). It provides the display names of users who created or edited posts.",
+          "observations": "Based on the schema, this column contains user display names. It would need to be explored to confirm if the specific names 'Harvey Motulsky' and 'Noah Snyder' exist in this table."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "This column provides a unique identifier for users. It could be used as a foreign key to join with other tables that might contain popularity metrics like ViewCount.",
+          "observations": "The schema indicates this is an integer type column representing the user who posted. It could serve as a bridge to user-related tables."
+        },
+        {
+          "column_name": "PostId",
+          "relevance_reason": "This column provides a unique identifier for posts. It could be used as a foreign key to join with other tables that contain popularity metrics like ViewCount.",
+          "observations": "The schema indicates this is an integer type column representing the unique id of the post. This is critical for linking to post-related tables that might contain popularity data."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "This is the primary key of the postHistory table. While not directly relevant to the query, it's important for table integrity and could be used in complex queries.",
+          "observations": "The schema indicates this is an integer type representing the post history id."
+        }
+      ],
+      "table_summary": "The postHistory table tracks edit history and revisions of posts in the codebase community. While it doesn't directly contain popularity metrics like ViewCount (as indicated by the hint), it contains critical foreign keys (UserId, PostId) and user identification data (UserDisplayName) that can be used to filter posts by the specified users and join with other tables that do contain popularity metrics. This table serves as a bridge/filter source rather than containing the answer data directly.",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postLinks table tracks relationships between posts (like duplicates or related posts) through link types, but contains no popularity metrics (view counts, scores, votes) or author information. It only has post IDs and relationship metadata, making it irrelevant for comparing author popularity based on view counts.",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "OwnerDisplayName",
+          "relevance_reason": "Provides the filter mechanism to identify posts by specific authors 'Harvey Motulsky' and 'Noah Snyder'",
+          "observations": "Column exists and contains display names; exact match for filtering needed"
+        },
+        {
+          "column_name": "ViewCount",
+          "relevance_reason": "Primary popularity metric according to hint - 'has higher popularity means the post has higher view count'",
+          "observations": "Integer column representing view count; usable for SUM aggregation"
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Unique identifier for posts; needed to ensure distinct counting and aggregation",
+          "observations": "Primary key for posts table; ensures one row per post"
+        },
+        {
+          "column_name": "Score",
+          "relevance_reason": "Alternative popularity metric that could be relevant for popularity comparison",
+          "observations": "Integer column representing post score; could supplement ViewCount analysis"
+        },
+        {
+          "column_name": "FavoriteCount",
+          "relevance_reason": "Additional popularity metric indicating post value/engagement",
+          "observations": "Integer column representing favorites; mentioned in commonsense evidence"
+        },
+        {
+          "column_name": "AnswerCount",
+          "relevance_reason": "Engagement metric that contributes to post popularity",
+          "observations": "Integer column representing number of answers"
+        },
+        {
+          "column_name": "CommentCount",
+          "relevance_reason": "Engagement metric that contributes to post popularity",
+          "observations": "Integer column representing number of comments"
+        },
+        {
+          "column_name": "OwnerUserId",
+          "relevance_reason": "Foreign key to users table; provides alternative bridge to user information",
+          "observations": "Integer column linking to users; could be used if OwnerDisplayName has variations"
+        },
+        {
+          "column_name": "PostTypeId",
+          "relevance_reason": "Could affect popularity metrics if different post types have different view patterns",
+          "observations": "Integer column representing post type; may need filtering"
+        }
+      ],
+      "table_summary": "The 'posts' table is the primary target table containing all necessary data to answer the query. It provides: 1) Author filtering via OwnerDisplayName, 2) Primary popularity metric ViewCount, 3) Additional popularity metrics (Score, FavoriteCount, etc.), 4) Unique post identification via Id for aggregation, and 5) Bridge capability to users table via OwnerUserId. The table directly supports the required calculation of SUM(ViewCount) grouped by author.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'tags' table contains metadata about topic tags used to categorize posts in the community forum. It stores tag identifiers, names, usage counts, and references to explanatory posts about each tag. This table does not contain any user information, post authorship data, or popularity metrics (like view counts) needed to compare the popularity of posts by specific authors Harvey Motulsky and Noah Snyder.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for joining to posts table. The query requires identifying posts by specific users, so we need the user Id to link users to their posts in another table.",
+          "observations": "Based on schema, this is the user id column and likely serves as the primary key for user identification and foreign key reference in posts table."
+        },
+        {
+          "column_name": "DisplayName",
+          "relevance_reason": "Direct filter for the two specified users (Harvey Motulsky and Noah Snyder). The query explicitly mentions these names, so this column is essential for isolating these users.",
+          "observations": "Text column containing user display names. According to schema, example values include actual user names, confirming it contains the specific names mentioned in the query."
+        },
+        {
+          "column_name": "Views",
+          "relevance_reason": "Potential popularity metric. While the hint specifies post view count, user Views might correlate with or provide context about user popularity.",
+          "observations": "Integer column representing number of views according to schema description."
+        },
+        {
+          "column_name": "UpVotes",
+          "relevance_reason": "Potential popularity metric. Upvotes are a direct measure of content approval and could relate to post popularity.",
+          "observations": "Integer column representing number of upvotes according to schema description."
+        },
+        {
+          "column_name": "DownVotes",
+          "relevance_reason": "Potential popularity metric. Downvotes indicate disapproval and could be used to calculate net popularity scores.",
+          "observations": "Integer column representing number of downvotes according to schema description."
+        },
+        {
+          "column_name": "Reputation",
+          "relevance_reason": "Potential popularity metric. Reputation score often reflects overall user standing and could correlate with post popularity.",
+          "observations": "Integer column representing user's reputation according to schema description."
+        }
+      ],
+      "table_summary": "The users table serves as a critical filtering and joining table for answering the query. It contains the DisplayName column to identify the two specific users (Harvey Motulsky and Noah Snyder) and the Id column which serves as the primary key for joining to a posts table to find their respective posts. While the table contains some popularity-related metrics (Views, UpVotes, DownVotes, Reputation), the actual post popularity calculation (view count) would need to come from a posts table, making this table essential for user identification but not sufficient alone for the final answer.",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "PostId",
+          "relevance_reason": "Foreign key to connect with posts table. This is CRITICAL for linking votes to posts by Harvey Motulsky and Noah Snyder. Without this, we cannot determine which votes belong to which author's posts.",
+          "observations": "Based on schema, this column represents the id of the post that is voted on. It's the primary connection point to the posts table."
+        },
+        {
+          "column_name": "VoteTypeId",
+          "relevance_reason": "Could indicate popularity through different vote types (e.g., upvotes, accepted answers). Different vote types may have different weights for measuring popularity.",
+          "observations": "Based on schema, this represents the id of the vote type. The specific values would need exploration to understand their meaning for popularity."
+        },
+        {
+          "column_name": "BountyAmount",
+          "relevance_reason": "Bounties often indicate valuable or popular content. Higher bounty amounts could signal higher popularity or importance of a post.",
+          "observations": "Based on schema, this represents the amount of bounty. Non-zero values could contribute to popularity measurement."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "Could be used to measure popularity breadth (number of unique voters) rather than just vote count. Popularity often correlates with broad user engagement.",
+          "observations": "Based on schema, this represents the id of the voter. Multiple votes from different users could indicate broader popularity."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "Could be used for temporal analysis of popularity (recent popularity vs. historical popularity).",
+          "observations": "Based on schema, this represents when the vote was created. Date ranges could be relevant for popularity measurement."
+        }
+      ],
+      "table_summary": "The votes table contains engagement data (votes, bounties) that can serve as alternative popularity metrics for posts. While the HINT suggests using ViewCount from a posts table, this table provides complementary popularity signals through user voting behavior and bounty awards. It connects to posts via PostId, allowing aggregation of vote-based popularity metrics for posts by specific authors.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for joining to posts table via OwnerUserId. Critical for linking filtered users to their posts."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct filtering for 'Harvey Motulsky' and 'Noah Snyder' as specified in query. Verification confirms these names exist in this table."
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for identifying distinct posts. Needed for counting and aggregation."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Foreign key linking to users.Id. Critical join path for connecting filtered users to their posts."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Primary aggregation metric for popularity as per hint. Needed for SUM calculation to determine which user has higher total view count."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Alternative popularity metric. Could be aggregated for comparison if ViewCount is insufficient."
+          },
+          {
+            "column_name": "FavoriteCount",
+            "relevance_reason": "Alternative popularity metric. Could be aggregated for comparison."
+          },
+          {
+            "column_name": "AnswerCount",
+            "relevance_reason": "Alternative popularity metric. Could be aggregated for comparison."
+          },
+          {
+            "column_name": "CommentCount",
+            "relevance_reason": "Alternative popularity metric. Could be aggregated for comparison."
+          }
+        ]
+      },
+      "comments": {
+        "relevant_columns": [
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Foreign key linking to posts.Id. Provides alternative bridge between users and posts via comment activity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Foreign key linking to users.Id. Alternative path to identify users who commented."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Alternative popularity metric at comment level. Could be aggregated to infer post/user popularity."
+          }
+        ]
+      },
+      "votes": {
+        "relevant_columns": [
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Foreign key linking to posts.Id. Provides alternative bridge between users and posts via vote activity."
+          },
+          {
+            "column_name": "VoteTypeId",
+            "relevance_reason": "Could indicate popularity through different vote types (e.g., upvotes). Alternative popularity metric."
+          },
+          {
+            "column_name": "BountyAmount",
+            "relevance_reason": "Bounties indicate valuable content. Alternative popularity metric."
+          }
+        ]
+      },
+      "postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Foreign key linking to posts.Id. Provides alternative bridge between users and posts via edit history."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Foreign key linking to users.Id. Alternative path to identify users who edited posts."
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AnswerCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CommentCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "FavoriteCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "VoteTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "BountyAmount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "posts",
+        "column": "OwnerDisplayName",
+        "reject_reason": "Verification shows no posts with OwnerDisplayName matching 'Harvey Motulsky' or 'Noah Snyder'. The users table contains these names, so filtering should be done via users.DisplayName joined to posts.OwnerUserId."
+      },
+      {
+        "table": "comments",
+        "column": "UserDisplayName",
+        "reject_reason": "While originally marked relevant, the primary filtering path is through users.DisplayName. UserDisplayName in comments is redundant since we can filter via users table and join through UserId."
+      },
+      {
+        "table": "postHistory",
+        "column": "UserDisplayName",
+        "reject_reason": "While originally marked relevant, the primary filtering path is through users.DisplayName. UserDisplayName in postHistory is redundant since we can filter via users table and join through UserId."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for joining to posts via OwnerUserId - verified working join path"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Filtering to identify Harvey Motulsky and Noah Snyder - verified Harvey exists with posts"
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for identifying distinct posts for aggregation - needed for COUNT"
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Foreign key to link posts to users - verified working join path (found Harvey's posts)"
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Primary popularity metric per hint - verified SUM works (Harvey: 23,065 views)"
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Alternative popularity metric (upvotes/downvotes)"
+          },
+          {
+            "column_name": "FavoriteCount",
+            "relevance_reason": "Alternative popularity metric (user favorites)"
+          },
+          {
+            "column_name": "AnswerCount",
+            "relevance_reason": "Alternative popularity metric (answers received)"
+          },
+          {
+            "column_name": "CommentCount",
+            "relevance_reason": "Alternative popularity metric (comments received)"
+          }
+        ]
+      },
+      "votes": {
+        "relevant_columns": [
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Foreign key to link votes to posts - verified join works (found 137 votes for Harvey)"
+          },
+          {
+            "column_name": "VoteTypeId",
+            "relevance_reason": "Could indicate upvotes/downvotes for alternative popularity calculation"
+          },
+          {
+            "column_name": "BountyAmount",
+            "relevance_reason": "Monetary rewards as popularity indicator - verified NULL for Harvey"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AnswerCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CommentCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "FavoriteCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "VoteTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "BountyAmount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but badges table is not needed for popularity calculation of posts. Badges represent user achievements, not post popularity metrics."
+      },
+      {
+        "table": "badges",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but badges table is not needed for popularity calculation of posts. User badges don't directly contribute to post popularity metrics."
+      },
+      {
+        "table": "postHistory",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but postHistory tracks edit history, not core popularity metrics needed for this query."
+      },
+      {
+        "table": "postHistory",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but postHistory table is not needed for popularity calculation. Edit history doesn't directly measure popularity."
+      },
+      {
+        "table": "postHistory",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but postHistory table is not needed for popularity calculation. Editor information doesn't directly measure post popularity."
+      },
+      {
+        "table": "postLinks",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but postLinks table tracks relationships between posts, not popularity metrics."
+      },
+      {
+        "table": "postLinks",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but postLinks table is not needed for popularity calculation. Post relationships don't directly measure popularity."
+      },
+      {
+        "table": "tags",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but tags table categorizes posts and doesn't contain user or popularity data needed for this query."
+      },
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but comments table not needed as posts.CommentCount already provides comment metrics."
+      },
+      {
+        "table": "comments",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but comments table not needed as posts.CommentCount already provides comment metrics."
+      },
+      {
+        "table": "comments",
+        "column": "Score",
+        "reject_reason": "Originally marked relevant, but comments table not needed as posts.CommentCount already provides comment metrics."
+      },
+      {
+        "table": "comments",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but comments table not needed as posts.CommentCount already provides comment metrics."
+      },
+      {
+        "table": "posts",
+        "column": "OwnerDisplayName",
+        "reject_reason": "Originally marked relevant, but verification shows OwnerDisplayName is often NULL and Id-based join via OwnerUserId is the reliable path."
+      },
+      {
+        "table": "votes",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but votes.Id is not needed for aggregation - we can COUNT(*) or use PostId grouping."
+      },
+      {
+        "table": "votes",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but votes.UserId is not needed for post popularity calculation - we only need votes per post, not per voter."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entities representing users and posts.\n2. Filter the user entity to isolate the two specified users: Harvey Motulsky and Noah Snyder.\n3. Link the filtered users to their corresponding posts via the appropriate relationship.\n4. For each user, calculate an aggregate popularity metric (e.g., sum, average, or count) from their linked posts.\n5. Compare the calculated popularity metrics for the two users to determine which is higher."
+}

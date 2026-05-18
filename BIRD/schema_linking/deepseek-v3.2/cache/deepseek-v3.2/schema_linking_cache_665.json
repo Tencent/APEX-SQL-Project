@@ -1,0 +1,532 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1.  Identify the entity representing posts and the entity representing links or link creation events.\n2.  Filter the posts to include only those created in the year 2010.\n3.  Further filter the 2010 posts to include only those with an answer count of 0, 1, or 2 (i.e., no more than 2 answers).\n4.  Link (or join) the filtered posts from step 3 to their associated links or link creation events.\n5.  Filter the resulting links to include only those created in the year 2010.\n6.  Group the filtered links by the month of their creation date.\n7.  Count the number of links created in each month.\n8.  Calculate the average of the monthly link counts from step 7.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a community question-and-answer database (like Stack Overflow) with entities for users, posts, comments, badges, votes, tags, and post history. The core entity is a 'post', which can be a question or an answer. Posts can have associated links, comments, votes, and history records. Users perform actions and earn badges. The schema tracks temporal events via various 'CreationDate' columns.",
+    "query_specific_content_analysis": "The query asks for the 'average monthly number of links created in 2010 for posts that have no more than 2 answers'. This requires a multi-step analysis:\n1.  **Entity Identification**: The primary entity is a 'link', represented by the `postLinks` table. The secondary entity is a 'post', represented by the `posts` table.\n2.  **Post Filtering**: We must filter `posts` to find those created in 2010 (`YEAR(CreationDate) = 2010`) AND where `AnswerCount <= 2`. The `posts` table contains the necessary filter columns: `CreationDate` (note: column name is 'CreaionDate' in the provided schema, likely a typo for 'CreationDate') and `AnswerCount`.\n3.  **Link Filtering & Counting**: We must link these filtered posts to their associated links in `postLinks`. The `postLinks` table contains the link creation events, which must also be filtered to 2010 (`YEAR(CreationDate) = 2010`). The count of links (`Id` in `postLinks`) must be grouped by month (`MONTH(CreationDate)`).\n4.  **Join Logic**: The `posts` and `postLinks` tables are joined via `PostId`. Specifically, `posts.Id` = `postLinks.PostId`.\n5.  **Final Calculation**: After counting links per month for the filtered set, the average of these 12 monthly counts is calculated.\n\n**Key Columns Identified**:\n- From `posts`: `Id` (for joining), `CreaionDate` (for post year filter), `AnswerCount` (for post answer filter).\n- From `postLinks`: `Id` (for counting links), `CreationDate` (for link year filter and month grouping), `PostId` (for joining to posts).\n- **Note on Entity Identification**: To ensure we count distinct links and correctly join/filter posts, we must consider all identification columns (`Id`, `PostId`, `RelatedPostId`) and date columns (`CreationDate`, `CreaionDate`).",
+    "table_functions": {
+      "codebase_community.posts": "Acts as a **Filtering Table** and a **Source Entity Table**. It provides the core entity (posts) and contains the filter columns `CreaionDate` (for year 2010) and `AnswerCount` (for 'no more than 2 answers'). Its `Id` column is a join key to link to associated postLinks.",
+      "codebase_community.postLinks": "Acts as the **Target Table** and a **Filtering Table**. It contains the primary answer column (`Id` for counting links) and the `CreationDate` column used for filtering to year 2010 and grouping by month. Its `PostId` column is a foreign key used to join with the `posts` table to apply the post-based filters.",
+      "codebase_community.comments": "Not relevant. The query is about posts and links, not comments.",
+      "codebase_community.postHistory": "Not relevant. The query is about link creation events, not post edit history.",
+      "codebase_community.badges": "Not relevant. The query is about posts and links, not user achievements.",
+      "codebase_community.tags": "Not relevant. The query does not involve post categorization by tags.",
+      "codebase_community.users": "Not relevant. The query does not involve user attributes or actions.",
+      "codebase_community.votes": "Not relevant. The query is about links, not post votes."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The badges table stores records of badges awarded to users in a community platform, tracking which user received which badge and when. It is fundamentally about user achievements and reputation, not about post content, links, or answer counts.",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'comments' table contains data about user comments on posts, including comment IDs, post IDs, comment scores, text content, creation dates, and user information. It does not contain any data about links, link creation, or post answer counts.",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postHistory table tracks edit history and revisions of posts, not link creation events. While it contains temporal data (CreationDate) for filtering by 2010, it lacks critical information needed for the query: 1) No columns indicating link creation events (PostHistoryTypeId values don't correspond to link creation), 2) No AnswerCount column or equivalent to filter posts with 'no more than 2 answers', 3) No clear indication of what constitutes a 'link created' event in the data. The table appears to be about post editing history rather than link creation tracking.",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for counting distinct links. The query requires counting links, and Id is the unique identifier for each link record.",
+          "observations": "Based on schema, Id represents the post link id and is suitable for counting distinct links."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "Essential for filtering to year 2010 and grouping by month. The query specifically asks for 'links created in 2010' and 'average monthly number', requiring date-based filtering and aggregation.",
+          "observations": "DATETIME type with example values showing proper date format. Can be used with YEAR() and MONTH() functions for filtering and grouping."
+        },
+        {
+          "column_name": "PostId",
+          "relevance_reason": "Foreign key to join with posts table to filter posts by AnswerCount. The query requires filtering 'posts that have no more than 2 answers', which requires joining to posts table using PostId.",
+          "observations": "Integer type representing post id. Critical bridge column to connect with posts table for applying post-based filters."
+        },
+        {
+          "column_name": "RelatedPostId",
+          "relevance_reason": "Foreign key that might be relevant for understanding link relationships, though not directly mentioned in query. Could potentially be used for additional filtering or validation.",
+          "observations": "Integer type representing id of related post. May provide context about link relationships."
+        },
+        {
+          "column_name": "LinkTypeId",
+          "relevance_reason": "Could potentially filter specific types of links if needed, though query doesn't specify link type. Keep for safety as it's related to link categorization.",
+          "observations": "Integer type representing link type id. May contain different categories of links."
+        }
+      ],
+      "table_summary": "The postLinks table is the primary target table containing all link creation events. It provides: 1) The Id column for counting links, 2) CreationDate for filtering to 2010 and monthly grouping, 3) PostId as a foreign key to join with posts table to filter by AnswerCount. This table serves as both the data source for link counts and the bridge to post metadata needed for filtering.",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for identifying unique posts. Needed to count posts and potentially join with postLinks table to find associated links.",
+          "observations": "Based on schema, this is the post id that uniquely identifies each post."
+        },
+        {
+          "column_name": "CreaionDate",
+          "relevance_reason": "Provides the creation date of posts. Required to filter posts created in 2010 (YEAR(CreationDate) = 2010).",
+          "observations": "DATETIME column with example values showing date/time format. Contains creation dates for filtering by year."
+        },
+        {
+          "column_name": "AnswerCount",
+          "relevance_reason": "Contains the number of answers for each post. Required to filter posts with 'no more than 2 answers' (AnswerCount <= 2).",
+          "observations": "INTEGER column representing total number of answers per post. Directly supports the filter condition."
+        },
+        {
+          "column_name": "PostTypeId",
+          "relevance_reason": "May be needed to filter by post type (e.g., only questions, not answers). The query mentions 'posts' and 'links created' - links might be associated with specific post types.",
+          "observations": "INTEGER column representing post type id. Could be relevant for distinguishing between questions, answers, etc."
+        },
+        {
+          "column_name": "ParentId",
+          "relevance_reason": "Foreign key that could indicate post hierarchy. Might be relevant if links are only created for certain types of posts (e.g., questions vs answers).",
+          "observations": "INTEGER column representing parent post id. Null indicates root post, non-null indicates child post."
+        }
+      ],
+      "table_summary": "The 'posts' table serves as both a Filtering Table and Source Entity Table. It provides the core entity (posts) with essential filter columns for date (CreaionDate) and answer count (AnswerCount) to identify posts from 2010 with ≤2 answers. Its Id column is a critical join key to link with the postLinks table (implied by the query about 'links created'). The table contains all necessary attributes to filter the relevant post subset before joining to count associated links.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'tags' table contains metadata about tags used to categorize posts in a community forum. It stores tag identifiers, names, popularity counts, and references to explanatory posts (excerpt and wiki). This table is purely about post categorization through tags and does not contain any data related to links, creation dates, answer counts, or temporal metrics needed to answer the query about average monthly link creation in 2010 for posts with limited answers.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'users' table contains user profile information including IDs, reputation, creation dates, display names, and various user activity metrics. It does not contain any data about posts, links, or answers - the core entities referenced in the query about 'links created for posts with no more than 2 answers'. While it has a CreationDate column that could theoretically filter by 2010, this refers to user account creation, not link or post creation. The table lacks any columns related to AnswerCount, links, or posts, and cannot serve as a bridge since it doesn't contain foreign keys to the relevant entities mentioned in the query.",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'votes' table tracks voting activity on posts, including vote types, creation dates, voters, and bounty amounts. It contains no data about links, link creation, or answer counts for posts. While it has a CreationDate column that could filter by 2010, and a PostId that could potentially join to a posts table, it lacks the core elements needed for the query: link tracking, link creation dates, and answer count information.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification & Linking: Primary key for identifying unique posts and joining with postLinks table via PostId"
+          },
+          {
+            "column_name": "CreaionDate",
+            "relevance_reason": "Filtering: Required to filter posts created in 2010 using strftime('%Y', CreaionDate) = '2010'"
+          },
+          {
+            "column_name": "AnswerCount",
+            "relevance_reason": "Filtering: Required to filter posts with 'no more than 2 answers' (AnswerCount <= 2)"
+          },
+          {
+            "column_name": "PostTypeId",
+            "relevance_reason": "Filtering: Potentially needed to filter by post type (e.g., only questions) if links are associated with specific post types"
+          },
+          {
+            "column_name": "ParentId",
+            "relevance_reason": "Filtering: Could indicate post hierarchy; might be relevant if links are only created for certain types of posts"
+          }
+        ]
+      },
+      "postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification & Aggregation: Primary key for counting distinct links (the main entity being counted)"
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Filtering & Grouping: Required to filter links created in 2010 (strftime('%Y', CreationDate) = '2010') and extract month for grouping (strftime('%m', CreationDate))"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Linking: Foreign key to join with posts table to apply post-based filters (AnswerCount, post creation year)"
+          },
+          {
+            "column_name": "RelatedPostId",
+            "relevance_reason": "Linking & Filtering: Additional foreign key that might be relevant for understanding link relationships or filtering"
+          },
+          {
+            "column_name": "LinkTypeId",
+            "relevance_reason": "Filtering: Could potentially filter specific types of links if needed for the analysis"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "RelatedPostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "LinkTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreaionDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AnswerCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ParentId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for joining with postLinks table"
+          },
+          {
+            "column_name": "CreaionDate",
+            "relevance_reason": "Filter posts created in 2010 (using string functions on datetime)"
+          },
+          {
+            "column_name": "AnswerCount",
+            "relevance_reason": "Filter posts with no more than 2 answers (AnswerCount <= 2)"
+          }
+        ]
+      },
+      "postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for counting distinct links"
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Filter links created in 2010 and extract month for grouping"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Foreign key to join with posts table"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreaionDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AnswerCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "postLinks",
+        "column": "LinkTypeId",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't filter or group by link type"
+      },
+      {
+        "table": "postLinks",
+        "column": "RelatedPostId",
+        "reject_reason": "Originally marked relevant, but rejected because query only needs PostId for joining with posts table"
+      },
+      {
+        "table": "posts",
+        "column": "ParentId",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't involve parent-child post relationships"
+      },
+      {
+        "table": "posts",
+        "column": "PostTypeId",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't filter by post type"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1.  Identify the entity representing posts and the entity representing links or link creation events.\n2.  Filter the posts to include only those created in the year 2010.\n3.  Further filter the 2010 posts to include only those with an answer count of 0, 1, or 2 (i.e., no more than 2 answers).\n4.  Link (or join) the filtered posts from step 3 to their associated links or link creation events.\n5.  Filter the resulting links to include only those created in the year 2010.\n6.  Group the filtered links by the month of their creation date.\n7.  Count the number of links created in each month.\n8.  Calculate the average of the monthly link counts from step 7."
+}

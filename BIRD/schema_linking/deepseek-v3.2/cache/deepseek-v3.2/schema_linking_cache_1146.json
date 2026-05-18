@@ -1,0 +1,778 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing match events where goals are scored.\n2. Filter these events to include only those where the scoring team was designated as the away team.\n3. Link each filtered goal event to the entity representing the away team that scored it.\n4. Group the linked data by the away team entity.\n5. Calculate the total count of goals for each away team group.\n6. Determine the maximum goal count from the calculated totals.\n7. Identify the away team associated with that maximum goal count.\n8. Retrieve the full name attribute for that identified team.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "european_football_2.Country",
+      "european_football_2.League",
+      "european_football_2.Match",
+      "european_football_2.Player",
+      "european_football_2.Player_Attributes",
+      "european_football_2.Team",
+      "european_football_2.Team_Attributes",
+      "european_football_2.sqlite_sequence"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a European football database containing information about countries, leagues, matches, players, teams, and their attributes. The database tracks match results, player statistics, and team characteristics across multiple seasons and leagues. The core entities are matches (with home/away teams and scores), teams (with identification and names), and players (with attributes). The schema supports analysis of match outcomes, team performance, and player skills.",
+    "query_specific_content_analysis": "The query asks for 'the full name of the away team that scored the most goals.' This requires:\n1. **Goal scoring data**: Found in the 'Match' table, specifically the 'away_team_goal' column which records goals scored by the away team in each match.\n2. **Away team identification**: The 'away_team_api_id' column in the 'Match' table identifies which team was the away team in each match.\n3. **Team name lookup**: The 'Team' table contains 'team_long_name' (full name) and 'team_short_name', linked via 'team_api_id' which corresponds to 'away_team_api_id'.\n4. **Aggregation logic**: Need to sum 'away_team_goal' for each 'away_team_api_id', find the maximum total, then retrieve the corresponding team's full name.\n\n**Key columns identified**:\n- Match.away_team_goal (for counting goals)\n- Match.away_team_api_id (for grouping by away team)\n- Team.team_api_id (for joining to Match.away_team_api_id)\n- Team.team_long_name (for retrieving the full name)\n- Team.team_short_name (also a name column, potentially relevant)\n- Team.id, Team.team_fifa_api_id (additional team identifiers)\n- Match.id, Match.match_api_id (match identifiers, may be needed for distinct counting)\n\n**Potential filtering columns**: While not explicitly needed for this query, columns like Match.season, Match.league_id, Match.country_id could be relevant if the query had temporal or league constraints.",
+    "table_functions": {
+      "european_football_2.Match": "Acts as both a **Target Table** and **Filtering Table**. Contains the critical 'away_team_goal' column for goal counting and 'away_team_api_id' for identifying away teams. Also serves as a **Bridge Table** connecting teams (via away_team_api_id) to match events.",
+      "european_football_2.Team": "Acts as a **Target Table**. Contains the 'team_long_name' column which holds the answer (full team name). Also provides 'team_api_id' for joining to Match.away_team_api_id, and other team identifiers (id, team_fifa_api_id, team_short_name) that may be relevant for entity identification.",
+      "european_football_2.Country": "Not directly relevant to this query. The query is about team goal scoring, not geographical analysis.",
+      "european_football_2.League": "Not directly relevant to this query. The query doesn't specify league constraints.",
+      "european_football_2.Player": "Not directly relevant to this query. The query is about team performance, not individual players.",
+      "european_football_2.Player_Attributes": "Not directly relevant to this query. Contains player skill data, not team goal statistics.",
+      "european_football_2.Team_Attributes": "Potentially relevant as a **Filtering Table** if the query had constraints on team characteristics, but not needed for basic goal counting and team identification.",
+      "european_football_2.sqlite_sequence": "Not relevant. This is a system table for SQLite sequence tracking."
+    }
+  },
+  "table_exploration": {
+    "european_football_2.Country": {
+      "table_full_name": "european_football_2.Country",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "A geographical reference table containing country IDs and names, completely unrelated to football teams, matches, or goal scoring statistics.",
+      "exploration_log": []
+    },
+    "european_football_2.League": {
+      "table_full_name": "european_football_2.League",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The League table stores metadata about football leagues (e.g., 'England Premier League', 'Italy Serie A') and their associated countries. It does not contain match results, goal data, or team information needed to answer the query about away teams scoring the most goals.",
+      "exploration_log": []
+    },
+    "european_football_2.Match": {
+      "table_full_name": "european_football_2.Match",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "away_team_api_id",
+          "relevance_reason": "This column identifies the away team in each match. It serves as the foreign key needed to join with a Team table to get the team's full name (team_long_name).",
+          "observations": "Based on the hint, this column contains the ID that corresponds to away teams. It's essential for identifying which team scored the goals."
+        },
+        {
+          "column_name": "away_team_goal",
+          "relevance_reason": "This column contains the number of goals scored by the away team in each match. It's needed to calculate which team scored the most goals (MAX(away_team_goal)).",
+          "observations": "This is the target column for the aggregation 'scored the most goals'. It contains the goal counts for away teams in each match."
+        },
+        {
+          "column_name": "id",
+          "relevance_reason": "Primary key for the Match table. While not directly used in the final answer, it helps identify unique matches and could be useful for counting or verification.",
+          "observations": "Unique identifier for each match record."
+        },
+        {
+          "column_name": "match_api_id",
+          "relevance_reason": "Alternative match identifier. Could potentially be used for joining or verification, though away_team_api_id is more directly relevant.",
+          "observations": "Another identifier for matches in the database."
+        },
+        {
+          "column_name": "season",
+          "relevance_reason": "Could be relevant if the query needs to be scoped to a specific season, though the current question doesn't specify temporal constraints.",
+          "observations": "Contains season information for matches."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Similar to season, could be relevant for temporal filtering if needed.",
+          "observations": "Contains match dates."
+        }
+      ],
+      "table_summary": "The Match table is critically relevant as it contains both the away team identifier (away_team_api_id) and the goal counts (away_team_goal) needed to answer the query. It serves as: 1) A calculation source for determining maximum away team goals, and 2) A bridge table that connects match events to team information via away_team_api_id. While it doesn't contain team names directly, it provides the essential foreign key needed to join with a Team table to retrieve the full team name (team_long_name).",
+      "exploration_log": []
+    },
+    "european_football_2.Player": {
+      "table_full_name": "european_football_2.Player",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The Player table contains individual player information including personal attributes (name, birthday, height, weight) and player IDs. It does not contain any team-related data, goal information, or the ability to identify away teams or their goal-scoring performance. The query requires team-level data (away team identification and goal counts), which is fundamentally different from the player-level granularity of this table.",
+      "exploration_log": []
+    },
+    "european_football_2.Player_Attributes": {
+      "table_full_name": "european_football_2.Player_Attributes",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The Player_Attributes table contains detailed skill ratings and attributes for individual football players (e.g., overall_rating, finishing, dribbling, etc.), recorded at specific dates. It does not contain any team information, match results, goal statistics, or team identifiers. The table focuses exclusively on player characteristics and abilities, with no columns related to teams, matches, or goals.",
+      "exploration_log": []
+    },
+    "european_football_2.Team": {
+      "table_full_name": "european_football_2.Team",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "team_long_name",
+          "relevance_reason": "Contains the full team name which is the direct answer to the user question 'Please provide the full name of the away team'",
+          "observations": "Based on schema description, contains values like 'Queens Park Rangers', 'Hamilton Academical FC', 'Sporting CP' - these are full team names as required"
+        },
+        {
+          "column_name": "team_api_id",
+          "relevance_reason": "Foreign key that will join to Match.away_team_api_id to identify which teams are away teams in matches",
+          "observations": "Integer type column representing unique team API identifier, essential for linking teams to match data"
+        },
+        {
+          "column_name": "id",
+          "relevance_reason": "Primary key identifier for teams, may be used as alternative join key or for entity identification",
+          "observations": "Integer type column representing unique id for teams, could serve as backup identifier"
+        },
+        {
+          "column_name": "team_fifa_api_id",
+          "relevance_reason": "Alternative team identifier that might be used in other tables or for additional filtering",
+          "observations": "Integer type column representing FIFA API identifier, provides additional identification option"
+        },
+        {
+          "column_name": "team_short_name",
+          "relevance_reason": "Alternative name column that could help verify or cross-reference team identities",
+          "observations": "Contains short names like 'NAV', 'SEV', 'HIB', useful for understanding team naming conventions"
+        }
+      ],
+      "table_summary": "The Team table contains team information including full names (team_long_name) and identifiers (team_api_id) needed to answer the query. It serves as the target table providing the final answer (full team name) and contains the join key (team_api_id) to connect to match data where away team goals are recorded.",
+      "exploration_log": []
+    },
+    "european_football_2.Team_Attributes": {
+      "table_full_name": "european_football_2.Team_Attributes",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The Team_Attributes table contains tactical performance characteristics (build-up play, chance creation, defense attributes) for soccer teams over time, identified by team_api_id. It does NOT contain team names (team_long_name), match results (away_team_goal), or any direct information about goals scored. While it has team_api_id which could theoretically link to other tables, the query requires no filtering or analysis based on team attributes - only identification of the team with maximum away goals.",
+      "exploration_log": []
+    },
+    "european_football_2.sqlite_sequence": {
+      "table_full_name": "european_football_2.sqlite_sequence",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "SQLite internal system table that tracks auto-increment sequence numbers for tables with INTEGER PRIMARY KEY columns. Contains no football/sports data and is irrelevant to queries about teams, goals, or matches.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "Match": {
+        "relevant_columns": [
+          {
+            "column_name": "away_team_api_id",
+            "relevance_reason": "Linking - Foreign key to Team table to identify away teams"
+          },
+          {
+            "column_name": "away_team_goal",
+            "relevance_reason": "Aggregation - Numerical column for calculating total goals scored by away teams"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Identification - Primary key for Match table, useful for counting distinct matches"
+          },
+          {
+            "column_name": "match_api_id",
+            "relevance_reason": "Identification - Alternative match identifier, could be used for verification"
+          }
+        ]
+      },
+      "Team": {
+        "relevant_columns": [
+          {
+            "column_name": "team_api_id",
+            "relevance_reason": "Linking - Foreign key that joins to Match.away_team_api_id"
+          },
+          {
+            "column_name": "team_long_name",
+            "relevance_reason": "Direct Result - Explicitly requested output (full name of away team)"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Identification - Primary key for Team table, alternative identifier"
+          },
+          {
+            "column_name": "team_fifa_api_id",
+            "relevance_reason": "Identification - Alternative team identifier, could be used in other contexts"
+          },
+          {
+            "column_name": "team_short_name",
+            "relevance_reason": "Identification - Alternative name column, useful for entity verification"
+          }
+        ]
+      },
+      "european_football_2.Country": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.League": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Match": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "match_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "away_team_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "away_team_goal",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Player": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Player_Attributes": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Team": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_fifa_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_long_name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_short_name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Team_Attributes": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_fifa_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "Match": {
+        "relevant_columns": [
+          {
+            "column_name": "away_team_api_id",
+            "relevance_reason": "Linking - Foreign key to Team table for identifying away team"
+          },
+          {
+            "column_name": "away_team_goal",
+            "relevance_reason": "Aggregation - Numerical column for summing goals scored by away team"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Identification - Primary key for Match table"
+          },
+          {
+            "column_name": "match_api_id",
+            "relevance_reason": "Identification - Alternative unique identifier for matches"
+          },
+          {
+            "column_name": "home_team_api_id",
+            "relevance_reason": "Linking - Potential alternative path if needed for completeness"
+          },
+          {
+            "column_name": "home_team_goal",
+            "relevance_reason": "Aggregation - Could be relevant for comparative analysis"
+          },
+          {
+            "column_name": "season",
+            "relevance_reason": "Filtering - Could be used to restrict analysis to specific seasons"
+          },
+          {
+            "column_name": "league_id",
+            "relevance_reason": "Filtering - Could be used to restrict analysis to specific leagues"
+          },
+          {
+            "column_name": "country_id",
+            "relevance_reason": "Filtering - Could be used to restrict analysis to specific countries"
+          }
+        ]
+      },
+      "Team": {
+        "relevant_columns": [
+          {
+            "column_name": "team_api_id",
+            "relevance_reason": "Linking - Primary key for joining with Match.away_team_api_id"
+          },
+          {
+            "column_name": "team_long_name",
+            "relevance_reason": "Direct Result - Requested output (full name of team)"
+          },
+          {
+            "column_name": "team_short_name",
+            "relevance_reason": "Identification - Alternative name column for entity distinction"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Identification - Primary key for Team table"
+          },
+          {
+            "column_name": "team_fifa_api_id",
+            "relevance_reason": "Identification - Alternative unique identifier for teams"
+          }
+        ]
+      },
+      "Team_Attributes": {
+        "relevant_columns": [
+          {
+            "column_name": "team_api_id",
+            "relevance_reason": "Linking - Foreign key to Team table, potential alternative path"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Identification - Primary key for Team_Attributes table"
+          },
+          {
+            "column_name": "team_fifa_api_id",
+            "relevance_reason": "Identification - Alternative identifier"
+          }
+        ]
+      },
+      "european_football_2.Country": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.League": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "country_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Match": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "country_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "league_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "season",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "match_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "home_team_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "away_team_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "home_team_goal",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "away_team_goal",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Player": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Player_Attributes": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Team": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_fifa_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_long_name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_short_name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Team_Attributes": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_fifa_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "Country",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't involve country filtering or geographical analysis"
+      },
+      {
+        "table": "League",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because query doesn't involve league filtering"
+      },
+      {
+        "table": "Player",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because query is about team performance, not individual players"
+      },
+      {
+        "table": "Player_Attributes",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because query is about team goal scoring, not player attributes"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "Match": {
+        "relevant_columns": [
+          {
+            "column_name": "away_team_api_id",
+            "relevance_reason": "Linking - Foreign key to Team table for identifying away teams"
+          },
+          {
+            "column_name": "away_team_goal",
+            "relevance_reason": "Aggregation - Numerical column for summing goals scored by away teams"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Identification - Primary key for Match table, may be needed for distinct counting"
+          },
+          {
+            "column_name": "match_api_id",
+            "relevance_reason": "Identification - Alternative match identifier, potentially useful for distinct counting"
+          }
+        ]
+      },
+      "Team": {
+        "relevant_columns": [
+          {
+            "column_name": "team_api_id",
+            "relevance_reason": "Linking - Primary key for joining with Match.away_team_api_id"
+          },
+          {
+            "column_name": "team_long_name",
+            "relevance_reason": "Direct Result - Explicitly requested output (full name of team)"
+          },
+          {
+            "column_name": "team_short_name",
+            "relevance_reason": "Identification - Alternative team name column, could be relevant for entity identification"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Identification - Primary key for Team table"
+          },
+          {
+            "column_name": "team_fifa_api_id",
+            "relevance_reason": "Identification - Alternative team identifier"
+          }
+        ]
+      },
+      "european_football_2.Country": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.League": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Match": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "match_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "away_team_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "away_team_goal",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Player": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Player_Attributes": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Team": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_fifa_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_long_name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_short_name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "european_football_2.Team_Attributes": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_fifa_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "team_api_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "Match",
+        "column": "home_team_api_id",
+        "reject_reason": "Originally marked relevant, but rejected because query specifically asks about AWAY team, not home team"
+      },
+      {
+        "table": "Match",
+        "column": "home_team_goal",
+        "reject_reason": "Originally marked relevant, but rejected because query specifically asks about goals scored by AWAY team, not home team"
+      },
+      {
+        "table": "Match",
+        "column": "country_id",
+        "reject_reason": "Originally marked relevant, but rejected because query has no geographical constraints"
+      },
+      {
+        "table": "Match",
+        "column": "league_id",
+        "reject_reason": "Originally marked relevant, but rejected because query has no league constraints"
+      },
+      {
+        "table": "Match",
+        "column": "season",
+        "reject_reason": "Originally marked relevant, but rejected because query has no temporal constraints"
+      },
+      {
+        "table": "Country",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because Country table is not needed for team goal scoring analysis"
+      },
+      {
+        "table": "League",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because League table is not needed for team goal scoring analysis"
+      },
+      {
+        "table": "League",
+        "column": "country_id",
+        "reject_reason": "Originally marked relevant, but rejected because League table is not needed for team goal scoring analysis"
+      },
+      {
+        "table": "Player",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because Player table is not relevant to team goal scoring"
+      },
+      {
+        "table": "Player_Attributes",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because Player_Attributes table is not relevant to team goal scoring"
+      },
+      {
+        "table": "Team_Attributes",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because Team_Attributes table is not needed for basic goal counting and team identification"
+      },
+      {
+        "table": "Team_Attributes",
+        "column": "team_api_id",
+        "reject_reason": "Originally marked relevant, but rejected because Team_Attributes table is not needed for basic goal counting and team identification"
+      },
+      {
+        "table": "Team_Attributes",
+        "column": "team_fifa_api_id",
+        "reject_reason": "Originally marked relevant, but rejected because Team_Attributes table is not needed for basic goal counting and team identification"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing match events where goals are scored.\n2. Filter these events to include only those where the scoring team was designated as the away team.\n3. Link each filtered goal event to the entity representing the away team that scored it.\n4. Group the linked data by the away team entity.\n5. Calculate the total count of goals for each away team group.\n6. Determine the maximum goal count from the calculated totals.\n7. Identify the away team associated with that maximum goal count.\n8. Retrieve the full name attribute for that identified team."
+}

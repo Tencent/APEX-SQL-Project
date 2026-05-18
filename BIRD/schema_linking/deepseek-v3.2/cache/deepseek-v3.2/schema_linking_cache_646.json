@@ -1,0 +1,695 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing posts and the entity representing comments.\n2. Filter comments to include only those with a positive sentiment or rating.\n3. Link each filtered (positive) comment to its corresponding post using the relationship between comments and posts.\n4. Link each filtered (positive) comment to the entity representing users to retrieve the display name of the comment's author.\n5. For each unique post linked to at least one positive comment, retrieve the post's title attribute.\n6. For each such post, aggregate the display names of all users who authored the linked positive comments.\n7. Combine and present each post title with its associated list of user display names.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a community forum database (codebase_community) containing entities for users, posts, comments, badges, tags, votes, and post history/links. The core relationships are: Users create Posts and Comments; Comments are associated with Posts; Posts can have Tags and Votes; Users can earn Badges.",
+    "query_specific_content_analysis": "The query asks to: 1) Find posts that have received positive comments, 2) Retrieve the titles of those posts, and 3) List the display names of the users who posted those positive comments. Key logical steps and column mappings:\n- **Entity Identification**: Posts are in the 'posts' table (Id, Title). Comments are in the 'comments' table (Id, PostId, Score, UserId, UserDisplayName).\n- **Positive Comment Filter**: The 'Score' column in the 'comments' table is used with the condition Score > 60 (as per HINT).\n- **Linking Comments to Posts**: The 'PostId' column in 'comments' is a foreign key to 'posts.Id'.\n- **Retrieving Post Title**: The 'Title' column in the 'posts' table.\n- **Retrieving Comment Author Display Name**: The 'UserDisplayName' column in the 'comments' table directly provides this. Alternatively, the 'UserId' in 'comments' could link to 'users.Id' to get 'users.DisplayName', but 'comments.UserDisplayName' is a denormalized copy and is sufficient.\n- **Aggregation**: For each unique post (identified by 'posts.Id' and 'posts.Title'), we need to collect all distinct 'comments.UserDisplayName' from positive comments linked to that post.\n\n**All Potential Columns for Safety**:\n- **Post Identification & Title**: posts.Id, posts.Title.\n- **Comment Filtering & Linking**: comments.Id, comments.PostId, comments.Score, comments.UserId, comments.UserDisplayName, comments.CreationDate, comments.Text.\n- **User Information (alternative path)**: users.Id, users.DisplayName.\n- **Other Linking Columns**: The 'UserId' columns in both 'comments' and 'posts' (e.g., posts.OwnerUserId) are not directly needed for this query but are kept in mind as they identify users.\n- **Entity Type Columns**: 'PostTypeId' in posts might be relevant if we need to filter post types, but the query does not specify.\n- **Foreign Key Attention**: 'comments.PostId' is the critical bridge column.",
+    "table_functions": {
+      "codebase_community.posts": "Acts as a **Target Table** containing the 'Title' column to be retrieved. Also acts as a **Filtering Table** as we need to filter posts that have at least one linked positive comment (via join with comments).",
+      "codebase_community.comments": "Acts as a **Filtering Table** (filter on 'Score' > 60) and a **Target Table** (provides 'UserDisplayName' for aggregation). Also acts as a **Bridge Table** connecting Posts (via 'PostId') to Users (via 'UserId' or directly 'UserDisplayName').",
+      "codebase_community.users": "Potentially acts as a **Target Table** for user display names via 'DisplayName', but is not strictly necessary because 'comments.UserDisplayName' already provides this denormalized data. Could serve as an alternative bridge if 'comments.UserDisplayName' were missing.",
+      "codebase_community.badges": "**Irrelevant** to the topic of posts and comments. No columns link directly to comments or post titles.",
+      "codebase_community.postHistory": "**Irrelevant** to the topic. Contains history of post edits but not direct comment sentiment or user display names for comments.",
+      "codebase_community.postLinks": "**Irrelevant** to the topic. Links between posts but not related to comments or their sentiment.",
+      "codebase_community.tags": "**Irrelevant** to the topic. Associates tags with posts but not with comments or user display names.",
+      "codebase_community.votes": "**Irrelevant** to the topic. Deals with post votes, not comments or comment sentiment."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The badges table tracks badge awards given to users (UserId) for various achievements (Name) at specific dates (Date). It contains no direct links to posts, comments, post titles, or comment scores. While it has UserId which could potentially link to users who might have made comments, it lacks any connection to the actual content (posts/comments) or the filtering criteria (Score > 60) needed to answer the query about positive comments and post titles.",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Score",
+          "relevance_reason": "Provides the filtering mechanism to identify positive comments (Score > 60) as specified in the hint. This is essential for selecting only positive comments.",
+          "observations": "Score column contains integer values from 0-100, with >60 indicating positive comments. Exploration shows positive comments exist and can be filtered."
+        },
+        {
+          "column_name": "PostId",
+          "relevance_reason": "Acts as a foreign key to join with the Posts table to retrieve post titles. This is critical as the bridge between comments and posts.",
+          "observations": "Contains non-NULL values linking comments to posts. Multiple comments can reference the same PostId."
+        },
+        {
+          "column_name": "UserDisplayName",
+          "relevance_reason": "Directly provides the display names of users who posted positive comments, which is explicitly requested in the user question.",
+          "observations": "Contains text values representing user display names. Some values may be NULL, but positive comments generally have associated display names."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "Alternative identifier for users, potentially useful for joining with other user-related tables if needed for additional user attributes.",
+          "observations": "Integer values representing unique user identifiers. Provides another way to identify users alongside UserDisplayName."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for the comments table, useful for counting distinct comments or ensuring uniqueness in queries.",
+          "observations": "Unique identifier for each comment record in the table."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "Provides temporal context for comments, potentially useful for filtering by time period or ordering results chronologically.",
+          "observations": "DATETIME values showing when comments were created, with a range of dates indicating historical data."
+        },
+        {
+          "column_name": "Text",
+          "relevance_reason": "Contains the actual comment content, which could be useful for additional analysis or verification of comment positivity.",
+          "observations": "TEXT column with detailed comment content, though not directly requested in the user question."
+        }
+      ],
+      "table_summary": "The comments table is highly relevant as it serves three critical roles: 1) Filtering Table (using Score > 60 to identify positive comments), 2) Target Table (providing UserDisplayName for the final output), and 3) Bridge Table (via PostId to connect to the Posts table for retrieving post titles). It contains all necessary components except the actual post titles, which must be retrieved from the Posts table using the PostId foreign key.",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postHistory table is an edit history/audit log for posts, tracking revisions and changes to post content over time. It contains metadata about post edits (PostHistoryTypeId, RevisionGUID, CreationDate), the users who made edits (UserId, UserDisplayName), and descriptions of what changed (Text, Comment). However, it does NOT contain comment data, comment scores, or post titles - which are all essential for answering the user's question about 'post titles with positive comments (Score > 60) and display names of users who posted those comments'.",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postLinks table is a relationship table that tracks various types of links between posts (e.g., duplicates, references, or related posts). It contains only post IDs, link type IDs, and creation dates - no comment data, score information, user details, or post content.",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for identifying unique posts. Needed to link posts with their comments (if comments are stored as child posts with ParentId pointing to this Id).",
+          "observations": "All posts have unique Id values based on exploration results showing distinct_post_ids equals total_rows."
+        },
+        {
+          "column_name": "Title",
+          "relevance_reason": "Direct target column for the query - we need to 'Describe the post title' that got positive comments.",
+          "observations": "Title column has non-null values and contains descriptive post titles based on sample exploration."
+        },
+        {
+          "column_name": "Score",
+          "relevance_reason": "Critical for filtering positive comments. The hint specifies 'positive comments refer to Score > 60', so we need this column to identify positive comments.",
+          "observations": "Score column exists with a range of values, including values > 60, making it usable for filtering positive content."
+        },
+        {
+          "column_name": "ParentId",
+          "relevance_reason": "Potential foreign key linking comment posts to their parent posts. If comments are stored in this same table, ParentId would point to the Id of the post being commented on.",
+          "observations": "Some posts have ParentId values, indicating hierarchical relationships between posts (parent-child structure)."
+        },
+        {
+          "column_name": "PostTypeId",
+          "relevance_reason": "Needed to distinguish between different types of posts (e.g., questions, answers, comments). We need to identify which posts are comments versus original posts.",
+          "observations": "Multiple PostTypeId values exist, suggesting different post types are stored in this table."
+        },
+        {
+          "column_name": "OwnerDisplayName",
+          "relevance_reason": "Contains display names of users who own posts. Could be used to get 'display names of the users who posted those comments' if comments are stored as posts with owners.",
+          "observations": "OwnerDisplayName column has non-null values with various display names."
+        },
+        {
+          "column_name": "LastEditorDisplayName",
+          "relevance_reason": "Alternative source for user display names. Could contain display names of users who edited comments.",
+          "observations": "LastEditorDisplayName column has non-null values with various display names."
+        },
+        {
+          "column_name": "OwnerUserId",
+          "relevance_reason": "Foreign key to users table (if exists). Could be used to join with user information to get display names.",
+          "observations": "OwnerUserId column exists and likely contains user identifiers."
+        },
+        {
+          "column_name": "LastEditorUserId",
+          "relevance_reason": "Foreign key to users table (if exists). Could be used to join with user information to get display names of editors.",
+          "observations": "LastEditorUserId column exists and likely contains user identifiers."
+        },
+        {
+          "column_name": "CommentCount",
+          "relevance_reason": "Indicates how many comments a post has. Could help identify posts that have comments (though we need to filter for positive comments specifically).",
+          "observations": "CommentCount column exists with varying values, indicating some posts have comments."
+        }
+      ],
+      "table_summary": "The 'posts' table contains all types of posts (questions, answers, comments) in a hierarchical structure. It includes post titles, scores, user information, and relationships between posts via ParentId. This table is highly relevant as it contains both the target data (post titles) and potentially the comment data with user display names, though we need to verify if comments are stored as posts with ParentId relationships and Score > 60 filtering.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'tags' table contains metadata about tags used in the system, including tag names, popularity counts, and references to excerpt and wiki posts. It does not contain any information about post titles, comments, comment scores, or user display names. While it has post IDs (ExcerptPostId, WikiPostId) that could potentially link to posts, these are specifically for tag-related content (excerpts and wikis) rather than general posts with comments. The table is fundamentally about tag categorization and management, not about the comment-user-post relationships needed to answer the query.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "DisplayName",
+          "relevance_reason": "Directly provides the display names of users who posted comments, which is explicitly requested in the user question ('display names of the users who posted those comments').",
+          "observations": "Based on schema description, contains user display names like 'chromodynamic', 'Chris Hagan', 'nosebrain'. Needs exploration to verify data quality and completeness."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key that could serve as a bridge to join with comments table if comments reference user IDs. Essential for connecting user information to comments.",
+          "observations": "User ID column that uniquely identifies users. Critical for establishing relationships between users and their comments."
+        },
+        {
+          "column_name": "AccountId",
+          "relevance_reason": "Alternative identifier that could potentially link to comments or other tables. Foreign key column that might connect to account-related data.",
+          "observations": "Integer column representing unique account ID. Could serve as an alternative join path to comments or other user-related tables."
+        }
+      ],
+      "table_summary": "The 'users' table contains user profile information including display names and identifiers. While the query specifically asks for 'display names of the users who posted those comments', this table provides the authoritative source for user display names. However, based on the anticipated role, the comments table may already contain denormalized display names ('comments.UserDisplayName'), making this table potentially redundant for the display name aspect. The table remains relevant as it contains user IDs ('Id', 'AccountId') that could serve as bridge keys to connect to comments if the denormalized display names are insufficient or if we need to verify/join via user identifiers.",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'votes' table records voting actions on posts in the codebase community, including who voted (UserId), what they voted on (PostId), the type of vote (VoteTypeId), when they voted (CreationDate), and any bounty amount (BountyAmount). It does not contain any data about comments, comment scores, comment authors, or post titles.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification: Primary key for posts, needed to join with comments via PostId"
+          },
+          {
+            "column_name": "Title",
+            "relevance_reason": "Direct Result: Explicitly requested in output ('Describe the post title')"
+          }
+        ]
+      },
+      "comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification: Primary key for comments, useful for counting distinct positive comments"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Linking: Foreign key to posts.Id, critical for connecting comments to their posts"
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Filtering: Required to identify positive comments (Score > 60 per hint)"
+          },
+          {
+            "column_name": "UserDisplayName",
+            "relevance_reason": "Direct Result: Explicitly requested in output ('display names of the users who posted those comments')"
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Identification: Alternative user identifier, could serve as bridge to users table if needed"
+          }
+        ]
+      },
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification: Primary key for users, alternative bridge to comments via UserId"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct Result: Alternative source for user display names if comments.UserDisplayName is insufficient"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Title",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "posts",
+        "column": "Score",
+        "reject_reason": "Originally marked relevant for filtering positive comments, but this is the post score, not comment score. The hint specifies 'positive comments refer to Score > 60', which applies to comments.Score, not posts.Score."
+      },
+      {
+        "table": "posts",
+        "column": "ParentId",
+        "reject_reason": "Originally marked relevant as potential foreign key linking comment posts to parent posts, but comments are stored in the separate comments table, not as child posts in the posts table. The comments table already has PostId linking to posts.Id."
+      },
+      {
+        "table": "posts",
+        "column": "PostTypeId",
+        "reject_reason": "Originally marked relevant to distinguish post types, but the query doesn't require filtering by post type. We only need posts that have positive comments, regardless of post type."
+      },
+      {
+        "table": "posts",
+        "column": "OwnerDisplayName",
+        "reject_reason": "Originally marked relevant for user display names, but this is the display name of the post owner, not the comment author. The query asks for 'display names of the users who posted those comments', which comes from comments.UserDisplayName."
+      },
+      {
+        "table": "posts",
+        "column": "LastEditorDisplayName",
+        "reject_reason": "Originally marked relevant for user display names, but this is the display name of the last editor of the post, not the comment author. The query specifically asks for comment authors' display names."
+      },
+      {
+        "table": "posts",
+        "column": "OwnerUserId",
+        "reject_reason": "Originally marked relevant as foreign key to users table, but we don't need to join to users through post owner. We need comment authors, which are in comments.UserId or comments.UserDisplayName."
+      },
+      {
+        "table": "posts",
+        "column": "LastEditorUserId",
+        "reject_reason": "Originally marked relevant as foreign key to users table, but this refers to post editors, not comment authors. Not needed for the query."
+      },
+      {
+        "table": "posts",
+        "column": "CommentCount",
+        "reject_reason": "Originally marked relevant to identify posts with comments, but we need to filter specifically for posts with positive comments (Score > 60), not just any comments. The comments table provides the actual filtering mechanism."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key for posts, needed to join with comments"
+          },
+          {
+            "column_name": "Title",
+            "relevance_reason": "Direct Result - Explicitly requested in output"
+          }
+        ]
+      },
+      "comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key for comments"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Linking - Foreign key to posts.Id, critical for joining"
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Filtering - Condition Score > 60 (from HINT)"
+          },
+          {
+            "column_name": "UserDisplayName",
+            "relevance_reason": "Direct Result - Explicitly requested in output"
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Identification - Alternative path to users table if needed"
+          }
+        ]
+      },
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key for users, alternative path via comments.UserId"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct Result - Alternative source for user display names"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Title",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because badges table is irrelevant to the topic of posts/comments. No columns link to comments or post titles."
+      },
+      {
+        "table": "badges",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because badges table is irrelevant to the topic of posts/comments. No columns link to comments or post titles."
+      },
+      {
+        "table": "postHistory",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because postHistory table is irrelevant to the topic. Contains history of post edits but not direct comment sentiment or user display names for comments."
+      },
+      {
+        "table": "postHistory",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because postHistory table is irrelevant to the topic. Contains history of post edits but not direct comment sentiment or user display names for comments."
+      },
+      {
+        "table": "postHistory",
+        "column": "UserDisplayName",
+        "reject_reason": "Originally marked relevant, but rejected because postHistory table is irrelevant to the topic. Contains history of post edits but not direct comment sentiment or user display names for comments."
+      },
+      {
+        "table": "postHistory",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because postHistory table is irrelevant to the topic. Contains history of post edits but not direct comment sentiment or user display names for comments."
+      },
+      {
+        "table": "postLinks",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because postLinks table is irrelevant to the topic. Links between posts but not related to comments or their sentiment."
+      },
+      {
+        "table": "postLinks",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because postLinks table is irrelevant to the topic. Links between posts but not related to comments or their sentiment."
+      },
+      {
+        "table": "posts",
+        "column": "Score",
+        "reject_reason": "Originally marked relevant, but rejected because post score is not relevant to comment filtering. The query specifically filters comments by Score > 60, not posts."
+      },
+      {
+        "table": "tags",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because tags table is irrelevant to the topic. Associates tags with posts but not with comments or user display names."
+      },
+      {
+        "table": "votes",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because votes table is irrelevant to the topic. Deals with post votes, not comments or comment sentiment."
+      },
+      {
+        "table": "votes",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because votes table is irrelevant to the topic. Deals with post votes, not comments or comment sentiment."
+      },
+      {
+        "table": "votes",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because votes table is irrelevant to the topic. Deals with post votes, not comments or comment sentiment."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing posts and the entity representing comments.\n2. Filter comments to include only those with a positive sentiment or rating.\n3. Link each filtered (positive) comment to its corresponding post using the relationship between comments and posts.\n4. Link each filtered (positive) comment to the entity representing users to retrieve the display name of the comment's author.\n5. For each unique post linked to at least one positive comment, retrieve the post's title attribute.\n6. For each such post, aggregate the display names of all users who authored the linked positive comments.\n7. Combine and present each post title with its associated list of user display names."
+}

@@ -1,0 +1,524 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entities representing tags and posts.\n2. Join the tag and post entities via their relationship to associate each tag with its related posts.\n3. For each tag, calculate its popularity by counting the number of associated posts.\n4. Determine the tag with the highest post count, identifying it as the most popular tag.\n5. Filter the posts to only those associated with the most popular tag.\n6. From the filtered posts, identify the specific post from which the most popular tag's excerpt originates.\n7. Retrieve the body content from that identified post.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a community question-answer database (similar to Stack Exchange) with tables for users, posts, tags, comments, badges, votes, post history, and post links. The core entities are posts (questions/answers) and tags, with users creating content and interacting through votes, comments, and badges. Posts can be associated with multiple tags, and tags have metadata including popularity counts and reference posts for excerpts and wikis.",
+    "query_specific_content_analysis": "The query asks: 'From which post is the most popular tag excerpted from? Please give the body of the post.' This requires:\n1. **Identify most popular tag**: Based on tag popularity, which is measured by the 'Count' column in the 'tags' table (represents number of posts using that tag). Need to find tag with MAX(Count).\n2. **Find excerpt source post**: The 'ExcerptPostId' column in the 'tags' table directly links the tag to the post containing its excerpt.\n3. **Retrieve post body**: Once the specific post ID is identified via ExcerptPostId, need to get the 'Body' column from the 'posts' table.\n\n**Key tables/columns**:\n- **tags table**: Contains tag entities with 'Id', 'TagName', 'Count' (for popularity), and 'ExcerptPostId' (foreign key to posts table).\n- **posts table**: Contains post entities with 'Id' (matches ExcerptPostId) and 'Body' (the answer content).\n\n**Logical steps**:\n1. From 'tags' table: Find row with maximum 'Count' value.\n2. From that row: Extract 'ExcerptPostId'.\n3. Join to 'posts' table on posts.Id = tags.ExcerptPostId.\n4. Select posts.Body from the joined result.\n\n**Potential relevant columns kept for safety**:\n- tags.Id, TagName, Count, ExcerptPostId, WikiPostId (all tag identification and reference columns)\n- posts.Id, Body, PostTypeId, Title, Tags, etc. (post identification and content columns)\n- Note: No bridge table needed as tags.ExcerptPostId directly references posts.Id.",
+    "table_functions": {
+      "codebase_community.tags": "Acts as both a Filtering Table (contains 'Count' column to determine most popular tag via MAX aggregation) and a Target Table (contains 'ExcerptPostId' which is the key to find the source post). Also contains tag identification columns (Id, TagName).",
+      "codebase_community.posts": "Acts as a Target Table (contains the 'Body' column which is the final answer output). Also serves as a Filtering Table via join condition on Id = tags.ExcerptPostId.",
+      "codebase_community.users": "Not relevant for this query about tags and post excerpts. Contains user information but not needed for tag popularity or post body retrieval.",
+      "codebase_community.comments": "Not relevant for this query. Contains comment data related to posts but not needed for tag excerpts.",
+      "codebase_community.badges": "Not relevant for this query. Contains user achievement data unrelated to tag popularity or post excerpts.",
+      "codebase_community.votes": "Not relevant for this query. Contains voting data but not needed for determining tag popularity or excerpt source.",
+      "codebase_community.postHistory": "Not relevant for this query. Contains post edit history but not needed for current tag excerpt relationships.",
+      "codebase_community.postLinks": "Not relevant for this query. Contains relationships between posts but not needed for tag excerpts."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The badges table tracks user achievements (badges awarded to users with timestamps) and contains no data related to posts, tags, excerpts, or tag popularity. It serves as a user reputation/achievement system in the community platform.",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'comments' table contains user comments on posts, including comment metadata (Id, Score, Text, CreationDate) and relationships to users (UserId, UserDisplayName) and posts (PostId). While it contains PostId which could theoretically link to posts, it does not contain any tag-related information, tag popularity metrics, excerpt data, or post body content needed to answer the query about the most popular tag and the post body from which it's excerpted.",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postHistory table contains edit history records for posts, tracking changes made to posts over time. It includes information about who made changes, when they were made, and what content was modified. However, it does not contain any information about tags, tag popularity, or excerpt relationships between posts and tags.",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postLinks table is a relationship table that tracks connections between different posts (like duplicates, references, or related content) but does not contain any tag-related data or excerpt information needed to answer the query about the most popular tag's excerpt source.",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key that can be used to join with a tags table via ExcerptPostId (as hinted). This is the bridge key needed to connect posts to tags.",
+          "observations": "No exploration data available, but based on schema, this is the primary identifier for posts."
+        },
+        {
+          "column_name": "Body",
+          "relevance_reason": "Contains the final answer output - the body of the post from which the most popular tag is excerpted.",
+          "observations": "No exploration data available, but this is the target column for the final answer."
+        },
+        {
+          "column_name": "Tags",
+          "relevance_reason": "Contains tag information for posts. Could be used to identify which tags are associated with which posts, though the hint suggests tags are in a separate table.",
+          "observations": "No exploration data available, but this column contains tag data in XML-like format (e.g., <pca><ica>)."
+        },
+        {
+          "column_name": "Title",
+          "relevance_reason": "Could be used to identify posts that might be tag excerpts or to provide context about the post.",
+          "observations": "No exploration data available, but this provides descriptive information about posts."
+        },
+        {
+          "column_name": "Score",
+          "relevance_reason": "Could be used as a popularity metric to help identify 'most popular' tags if popularity correlates with post score.",
+          "observations": "No exploration data available, but this represents post popularity/scores."
+        },
+        {
+          "column_name": "ViewCount",
+          "relevance_reason": "Could be used as a popularity metric to help identify 'most popular' tags if popularity correlates with post views.",
+          "observations": "No exploration data available, but this represents post view counts."
+        },
+        {
+          "column_name": "FavoriteCount",
+          "relevance_reason": "Could be used as a popularity metric to help identify 'most popular' tags if popularity correlates with favorites.",
+          "observations": "No exploration data available, but this represents post favorite counts."
+        },
+        {
+          "column_name": "PostTypeId",
+          "relevance_reason": "Could be used to filter post types (e.g., only questions, only answers) if tag popularity analysis should be limited to specific post types.",
+          "observations": "No exploration data available, but this identifies different types of posts."
+        }
+      ],
+      "table_summary": "The posts table is highly relevant as it serves as both a target table (containing the 'Body' column for the final answer) and a bridge table (via 'Id' column that can join with tags.ExcerptPostId). It contains the post content needed for the answer and has the primary key needed to connect to tag information.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Count",
+          "relevance_reason": "This column is essential for identifying the 'most popular tag' as specified in the user question. The hint confirms that 'most popular tag refers to Max(Count)', making this column critical for filtering.",
+          "observations": "Based on schema description, this integer column represents the count of posts containing each tag, where higher counts indicate more popular tags."
+        },
+        {
+          "column_name": "ExcerptPostId",
+          "relevance_reason": "This column directly answers the 'from which post' part of the question. The hint confirms 'excerpt from refer to ExcerptPostId'. This is the foreign key needed to find the source post containing the excerpt.",
+          "observations": "Based on schema description, this integer column represents the excerpt post id for each tag, which points to the post containing the tag excerpt."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "This column uniquely identifies each tag and may be needed for precise identification of the most popular tag, especially if there are ties in the Count column.",
+          "observations": "Based on schema description, this is the primary key for the tags table, representing the tag id."
+        },
+        {
+          "column_name": "TagName",
+          "relevance_reason": "This column provides the name of the tag, which may be useful for verification or reporting purposes, even though the question specifically asks for the post body rather than the tag name.",
+          "observations": "Based on schema description, this text column contains tag names like 'anosim', 'wishart', 'data-generating-process'."
+        },
+        {
+          "column_name": "WikiPostId",
+          "relevance_reason": "While not directly mentioned in the question, this column is related to ExcerptPostId and may be relevant if the excerpt information is stored in wiki posts or if there's a relationship between excerpt and wiki posts.",
+          "observations": "Based on schema description, this integer column represents the wiki post id for each tag, which may be related to ExcerptPostId in some way."
+        }
+      ],
+      "table_summary": "The tags table is highly relevant as it serves both as a filtering table (contains 'Count' to identify the most popular tag) and a target table (contains 'ExcerptPostId' which is the key to find the source post). It contains all necessary components to answer the first part of the question: identifying which post the most popular tag is excerpted from. However, to get the 'body of the post', this table will need to be joined with a posts table using ExcerptPostId as a foreign key.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'users' table contains user profile information including reputation, creation date, location, and activity metrics. It does not contain any data related to tags, posts, excerpts, or the relationships between them. The table's primary purpose is to store user account information, not content or tagging data.",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'votes' table contains voting data for posts, including vote types, creation dates, user IDs, and bounty amounts. While it could potentially help identify popular posts through vote counts, it does not contain any data about tags, tag popularity, excerpts, or post bodies. The query specifically requires finding the most popular tag and then locating the post from which that tag's excerpt originates, which involves tag data, excerpt relationships, and post content - none of which are present in this table.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key for tags, needed to uniquely identify the most popular tag"
+          },
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Identification - Name of the tag, useful for verification and potential filtering"
+          },
+          {
+            "column_name": "Count",
+            "relevance_reason": "Aggregation & Filtering - Essential for finding MAX(Count) to identify the most popular tag"
+          },
+          {
+            "column_name": "ExcerptPostId",
+            "relevance_reason": "Linking & Direct Result - Foreign key to posts table, directly answers 'from which post' the excerpt comes from"
+          },
+          {
+            "column_name": "WikiPostId",
+            "relevance_reason": "Linking - Related to ExcerptPostId, could serve as alternative path or provide additional context"
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Linking & Identification - Primary key for posts, needed to join with tags.ExcerptPostId"
+          },
+          {
+            "column_name": "Body",
+            "relevance_reason": "Direct Result - Explicitly requested in output ('give the body of the post')"
+          },
+          {
+            "column_name": "PostTypeId",
+            "relevance_reason": "Filtering - Could be needed to filter post types if excerpt posts have specific types"
+          },
+          {
+            "column_name": "Title",
+            "relevance_reason": "Identification - Provides context about the post, could be used for verification"
+          },
+          {
+            "column_name": "Tags",
+            "relevance_reason": "Filtering - Contains tag information for posts, could help verify tag-post relationships"
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Filtering - Could be used as alternative popularity metric or to filter high-quality posts"
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Filtering - Could be used as alternative popularity metric"
+          },
+          {
+            "column_name": "FavoriteCount",
+            "relevance_reason": "Filtering - Could be used as alternative popularity metric"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Body",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Title",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Tags",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "FavoriteCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Count",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ExcerptPostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "WikiPostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for tag identification"
+          },
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Tag identification for verification"
+          },
+          {
+            "column_name": "Count",
+            "relevance_reason": "Aggregation column to determine most popular tag via MAX(Count)"
+          },
+          {
+            "column_name": "ExcerptPostId",
+            "relevance_reason": "Foreign key linking to posts table to find source post"
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for joining with tags.ExcerptPostId"
+          },
+          {
+            "column_name": "Body",
+            "relevance_reason": "Direct result - requested output of the query"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Body",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "TagName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Count",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ExcerptPostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "tags",
+        "column": "WikiPostId",
+        "reject_reason": "Originally marked relevant, but rejected because it's not needed for finding excerpt source post - only ExcerptPostId is relevant"
+      },
+      {
+        "table": "posts",
+        "column": "FavoriteCount",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for tag popularity or post body retrieval"
+      },
+      {
+        "table": "posts",
+        "column": "PostTypeId",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for tag popularity or post body retrieval"
+      },
+      {
+        "table": "posts",
+        "column": "Score",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for tag popularity or post body retrieval"
+      },
+      {
+        "table": "posts",
+        "column": "Tags",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for tag popularity or post body retrieval"
+      },
+      {
+        "table": "posts",
+        "column": "Title",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for tag popularity or post body retrieval"
+      },
+      {
+        "table": "posts",
+        "column": "ViewCount",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for tag popularity or post body retrieval"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entities representing tags and posts.\n2. Join the tag and post entities via their relationship to associate each tag with its related posts.\n3. For each tag, calculate its popularity by counting the number of associated posts.\n4. Determine the tag with the highest post count, identifying it as the most popular tag.\n5. Filter the posts to only those associated with the most popular tag.\n6. From the filtered posts, identify the specific post from which the most popular tag's excerpt originates.\n7. Retrieve the body content from that identified post."
+}

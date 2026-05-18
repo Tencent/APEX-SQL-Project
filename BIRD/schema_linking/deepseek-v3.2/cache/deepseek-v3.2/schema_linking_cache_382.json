@@ -1,0 +1,965 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing individual game cards.\n2. Filter the cards to include only those where the availability is limited to the physical (paper) format.\n3. Further filter the cards to include only those where the language is exclusively Japanese.\n4. Combine the filters from steps 2 and 3 to isolate cards that satisfy both conditions simultaneously.\n5. Return the resulting set of cards that meet the combined criteria.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "card_games.cards",
+      "card_games.foreign_data",
+      "card_games.legalities",
+      "card_games.rulings",
+      "card_games.set_translations",
+      "card_games.sets",
+      "card_games.sqlite_sequence"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a Magic: The Gathering card game database containing information about cards, their printings, foreign language versions, legalities, rulings, and sets. The core entity is the 'card' represented in the 'cards' table, which contains comprehensive attributes about each card including availability formats, names, types, and identifiers. Other tables provide supplementary information: 'foreign_data' contains translated card information for different languages, 'legalities' tracks card legality across game formats, 'rulings' stores official rules clarifications, 'sets' contains information about card sets/expansions, and 'set_translations' provides translated set names.",
+    "query_specific_content_analysis": "The query asks for 'cards that only available in paper and Japanese language'. This requires identifying cards that meet two conditions: 1) Availability limited exclusively to 'paper' format, and 2) Language is exclusively Japanese. The analysis reveals:\n\n1. **Entity Identification**: The 'cards' table contains the primary card entities with columns like 'id', 'uuid', 'name', 'asciiName' for identification.\n\n2. **Availability Filtering**: The 'availability' column in the 'cards' table contains comma-separated lists of printing types. Cards with only 'paper' in this column satisfy the first condition.\n\n3. **Language Filtering**: The 'foreign_data' table contains language-specific card information. The 'language' column with value 'Japanese' identifies Japanese language cards. However, we need to ensure cards are ONLY available in Japanese, which may require checking if cards have entries in other languages.\n\n4. **Combined Filtering**: Cards must satisfy both conditions simultaneously, requiring joining 'cards' and 'foreign_data' tables via a common identifier (likely 'uuid').\n\n5. **Potential Columns for Filtering/Identification**:\n   - From 'cards': 'id', 'uuid', 'name', 'asciiName', 'availability', 'isOnlineOnly' (for verifying not online-only)\n   - From 'foreign_data': 'id', 'uuid', 'language', 'name', 'text', 'type', 'flavorText', 'multiverseid'\n   - Note: The 'uuid' column appears in both 'cards' and 'foreign_data' tables and likely serves as the join key.\n\n6. **Important Considerations**:\n   - The 'availability' column may contain values like 'paper' (exclusively paper), 'arena,mtgo,paper' (multiple formats), etc.\n   - A card might have multiple entries in 'foreign_data' for different languages, so we need to ensure Japanese is the only language entry.\n   - The 'isOnlineOnly' column in 'cards' might provide additional verification (should be 0 for paper-only cards).",
+    "table_functions": {
+      "card_games.cards": "Acts as the TARGET TABLE containing the primary card entities and the 'availability' column for filtering paper-only cards. Also contains identification columns ('id', 'uuid', 'name') for returning results and join keys for connecting to other tables.",
+      "card_games.foreign_data": "Acts as both a FILTERING TABLE (via 'language' column for Japanese filtering) and a BRIDGE TABLE connecting cards to language-specific information via the 'uuid' column. Contains translated card attributes that may be needed for verification.",
+      "card_games.legalities": "NOT RELEVANT for this query about availability format and language. Contains format legality information unrelated to paper format or Japanese language filtering.",
+      "card_games.rulings": "NOT RELEVANT for this query. Contains official rules clarifications unrelated to availability format or language.",
+      "card_games.set_translations": "NOT RELEVANT for this query. Contains translated set names, not card language information.",
+      "card_games.sets": "POTENTIALLY RELEVANT as a FILTERING TABLE if we need to consider set-level attributes like 'isOnlineOnly' or 'isForeignOnly', but the core filtering is at the card level via 'availability' and language columns.",
+      "card_games.sqlite_sequence": "NOT RELEVANT. System table for SQLite sequence tracking."
+    }
+  },
+  "table_exploration": {
+    "card_games.cards": {
+      "table_full_name": "card_games.cards",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "availability",
+          "relevance_reason": "This column contains the availability information needed to filter for 'paper-only' cards. The hint explicitly states 'available in paper refers to availability = 'paper''.",
+          "observations": "Based on the schema description, this column contains values like 'arena,mtgo', 'arena,mtgo,paper', 'paper', 'mtgo,paper', etc. The value 'paper' exists as a standalone value."
+        },
+        {
+          "column_name": "id",
+          "relevance_reason": "Primary identifier for cards, needed for entity identification and potential joins with other tables.",
+          "observations": "Unique integer identifier for cards in the table."
+        },
+        {
+          "column_name": "uuid",
+          "relevance_reason": "Alternative unique identifier for cards, useful for entity identification and potential joins.",
+          "observations": "Universal unique identifier (v5) generated by MTGJSON, each entry is unique."
+        },
+        {
+          "column_name": "name",
+          "relevance_reason": "Contains the card names needed to answer 'What are the cards...' - this is the primary output column.",
+          "observations": "The name of the card, with examples like 'Slaughter Pact', 'Crimson Mage', etc."
+        },
+        {
+          "column_name": "asciiName",
+          "relevance_reason": "Alternative name representation that might contain language indicators or be relevant for Japanese language filtering.",
+          "observations": "ASCII formatted card name with no special unicode characters."
+        },
+        {
+          "column_name": "flavorName",
+          "relevance_reason": "Promotional card names that might include Japanese language indicators or regional variations.",
+          "observations": "Contains promotional card names like 'Battra, Dark Destroyer', 'Mechagodzilla, Battle Fortress'."
+        },
+        {
+          "column_name": "setCode",
+          "relevance_reason": "Set codes might indicate regional or language-specific printings that could relate to Japanese language cards.",
+          "observations": "Set printing code (e.g., 'GRN', 'PMEI', 'M11')."
+        },
+        {
+          "column_name": "promoTypes",
+          "relevance_reason": "Promotional types might include Japanese-specific promotions or language indicators.",
+          "observations": "Contains values like 'jpwalker' which might indicate Japanese Walker promotions."
+        },
+        {
+          "column_name": "watermark",
+          "relevance_reason": "Watermark names might include language or regional indicators.",
+          "observations": "Contains values like 'mirran', 'azorius', 'dromoka'."
+        },
+        {
+          "column_name": "isOnlineOnly",
+          "relevance_reason": "This column indicates if cards are only available online, which is the opposite of 'paper-only' and could be used for filtering.",
+          "observations": "Integer column where 0 = not only available online, 1 = only available online."
+        }
+      ],
+      "table_summary": "The 'cards' table is the primary table containing Magic: The Gathering card information. It contains the essential 'availability' column needed to filter for paper-only cards and identification columns (id, uuid, name) for returning results. However, it lacks explicit language columns for filtering Japanese language cards, though some columns like 'promoTypes' and 'setCode' might contain language indicators. This table serves as the target entity table but will likely need to be joined with other tables to access language information.",
+      "exploration_log": []
+    },
+    "card_games.foreign_data": {
+      "table_full_name": "card_games.foreign_data",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "language",
+          "relevance_reason": "Direct filter source for identifying Japanese language cards. The query specifically asks for cards in 'Japanese language', and this column contains language information for filtering.",
+          "observations": "Based on the exploration queries, this column contains language values that can be filtered for 'Japanese' or similar values. The exploration shows we can query for language LIKE '%Japanese%' to find relevant entries."
+        },
+        {
+          "column_name": "uuid",
+          "relevance_reason": "Critical bridge/join key for connecting to other tables that may contain availability information. The query requires identifying cards 'only available in paper', which likely exists in another table that can be joined via uuid.",
+          "observations": "The exploration shows uuid is populated (non-null) and serves as a unique identifier for cards. It can be used to join with other tables that contain availability information."
+        },
+        {
+          "column_name": "multiverseid",
+          "relevance_reason": "Alternative identifier that could serve as a bridge to other tables containing availability information. May be used in conjunction with or instead of uuid for joining.",
+          "observations": "The exploration shows this column is populated and contains distinct values that could identify cards across different tables."
+        },
+        {
+          "column_name": "name",
+          "relevance_reason": "Contains the foreign name of cards, which would be part of the final answer showing 'what are the cards'. Even though the query may need English names from another table, this provides Japanese card names.",
+          "observations": "Contains Japanese card names based on the exploration showing sample data for Japanese language entries."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "May be needed for additional filtering or verification of card types. Could be relevant if the query requires specific card types or if availability varies by card type.",
+          "observations": "Contains card type information including supertypes and subtypes in Japanese language."
+        },
+        {
+          "column_name": "text",
+          "relevance_reason": "Contains foreign text rulings which may be relevant for verifying card details or for display in final results. While not directly required for filtering, it's part of card information.",
+          "observations": "Contains Japanese text descriptions of card effects based on exploration results."
+        },
+        {
+          "column_name": "flavorText",
+          "relevance_reason": "Contains additional card information in Japanese that could be part of comprehensive card details. While not essential for filtering, it's relevant to the topic of Japanese card information.",
+          "observations": "Contains Japanese flavor text for cards based on exploration results."
+        }
+      ],
+      "table_summary": "This table contains foreign language translations of Magic: The Gathering cards, specifically including Japanese language versions. It serves as both a filtering table (via the 'language' column to identify Japanese cards) and a bridge table (via 'uuid' and 'multiverseid' to connect to other tables that contain availability information). While it doesn't directly contain the 'availability = paper' filter, it provides the critical link to find which cards have Japanese translations and can be joined to availability tables.",
+      "exploration_log": []
+    },
+    "card_games.legalities": {
+      "table_full_name": "card_games.legalities",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'legalities' table tracks the legality status of cards in different game formats (like vintage, modern, future) with statuses like legal, banned, or restricted. It does not contain information about card availability format (paper vs digital) or language (Japanese vs other languages).",
+      "exploration_log": []
+    },
+    "card_games.rulings": {
+      "table_full_name": "card_games.rulings",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'rulings' table contains official rules clarifications and interpretations for card games, with columns for unique identifiers, dates, and descriptive text. It does not contain any information about card availability formats (paper/digital) or language versions (Japanese/English).",
+      "exploration_log": []
+    },
+    "card_games.set_translations": {
+      "table_full_name": "card_games.set_translations",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'set_translations' table stores translated names for Magic: The Gathering card sets in various languages. It contains one row per set-language combination, providing the localized name for each set (e.g., 'Exode' for French translation of a set). It does not contain information about individual cards, card availability formats, or card-level language data.",
+      "exploration_log": []
+    },
+    "card_games.sets": {
+      "table_full_name": "card_games.sets",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "isOnlineOnly",
+          "relevance_reason": "This column can help identify sets that are NOT online-only, which is necessary for finding cards 'only available in paper'. Cards in sets where isOnlineOnly = 0 are potentially available in paper format.",
+          "observations": "No exploration results available, but based on column description: indicates if set is only available in online game variations. Likely contains 0/1 values where 0 = not online-only (paper available)."
+        },
+        {
+          "column_name": "isForeignOnly",
+          "relevance_reason": "This column might relate to language availability, particularly for identifying Japanese-language cards. The description mentions 'available only outside the United States', which could correlate with language-specific releases.",
+          "observations": "No exploration results available, but based on column description: indicates if set is available only outside the United States. Could potentially help identify Japanese-language sets."
+        },
+        {
+          "column_name": "id",
+          "relevance_reason": "Primary key for the sets table, needed for joining with cards table to filter cards by set attributes.",
+          "observations": "Unique identifier for each set, essential for table joins."
+        },
+        {
+          "column_name": "code",
+          "relevance_reason": "Set code that may be used as a foreign key in other tables (like cards table) to link cards to their sets.",
+          "observations": "Set code identifier, potentially used in other tables to reference sets."
+        },
+        {
+          "column_name": "name",
+          "relevance_reason": "Set name may contain language indicators (e.g., 'Japanese', 'JP') that could help identify Japanese-language sets.",
+          "observations": "No exploration results available, but set names might include language or region indicators."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Set type may correlate with availability formats (e.g., some types might be exclusively online or paper-only).",
+          "observations": "No exploration results available, but includes various set types like 'expansion', 'core', 'promo', etc."
+        }
+      ],
+      "table_summary": "The 'sets' table contains metadata about Magic: The Gathering card sets, including availability attributes (online/paper, foreign/US) and identification columns. While it doesn't directly contain card-level language or availability data, it provides set-level filtering criteria needed to identify cards that are only available in paper format and potentially Japanese language through joins with a cards table.",
+      "exploration_log": []
+    },
+    "card_games.sqlite_sequence": {
+      "table_full_name": "card_games.sqlite_sequence",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "System table that tracks auto-increment sequence values for other tables in the database. Contains no user data relevant to cards, availability, or language.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "cards": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Primary join key to foreign_data table for language filtering and entity identification"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Alternative unique identifier for cards, needed for entity identification"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Direct result column - English card names requested in output"
+          },
+          {
+            "column_name": "availability",
+            "relevance_reason": "Critical filtering column for 'paper-only' cards (availability = 'paper')"
+          },
+          {
+            "column_name": "isOnlineOnly",
+            "relevance_reason": "Additional filtering column to verify cards are not online-only (should be 0)"
+          }
+        ]
+      },
+      "foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Primary join key to cards table for availability filtering"
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Critical filtering column for Japanese language cards (language = 'Japanese')"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Japanese card names that could be part of output or verification"
+          },
+          {
+            "column_name": "multiverseid",
+            "relevance_reason": "Alternative identifier that could serve as join key to other tables"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Unique identifier for foreign_data rows, needed for entity distinction"
+          }
+        ]
+      },
+      "card_games.cards": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "availability",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "isOnlineOnly",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "multiverseId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "multiverseid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.legalities": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.rulings": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.set_translations": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sets": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "isOnlineOnly",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sqlite_sequence": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "cards",
+        "column": "asciiName",
+        "reject_reason": "Originally considered potentially relevant for Japanese language indicators, but exploration shows we can successfully join cards and foreign_data tables using uuid without needing asciiName. The foreign_data.language column provides definitive language filtering."
+      },
+      {
+        "table": "cards",
+        "column": "setCode",
+        "reject_reason": "Originally considered as potential bridge to sets table, but exploration shows we can answer the query by directly joining cards and foreign_data tables. The sets table is not needed for the core filtering logic of availability='paper' and language='Japanese'."
+      },
+      {
+        "table": "cards",
+        "column": "flavorName",
+        "reject_reason": "Originally considered potentially relevant for Japanese language indicators, but flavorName contains promotional names like 'Battra, Dark Destroyer' which are not language-specific identifiers. The foreign_data table already provides definitive language filtering."
+      },
+      {
+        "table": "cards",
+        "column": "promoTypes",
+        "reject_reason": "Originally considered potentially relevant for Japanese-specific promotions (e.g., 'jpwalker'), but this indicates promotional type rather than language availability. The foreign_data.language column provides definitive language filtering."
+      },
+      {
+        "table": "cards",
+        "column": "watermark",
+        "reject_reason": "Originally considered potentially relevant for language/regional indicators, but watermark contains values like 'mirran', 'azorius', 'dromoka' which are faction names, not language identifiers. The foreign_data table provides definitive language filtering."
+      },
+      {
+        "table": "foreign_data",
+        "column": "text",
+        "reject_reason": "Originally considered for Japanese text verification, but not needed for filtering or identification. The language='Japanese' filter is sufficient."
+      },
+      {
+        "table": "foreign_data",
+        "column": "type",
+        "reject_reason": "Originally considered for Japanese card type information, but not needed for filtering or identification. The language='Japanese' filter is sufficient."
+      },
+      {
+        "table": "foreign_data",
+        "column": "flavorText",
+        "reject_reason": "Originally considered for additional Japanese content, but not needed for filtering or identification. The language='Japanese' filter is sufficient."
+      },
+      {
+        "table": "sets",
+        "column": "code",
+        "reject_reason": "Originally considered as potential join key, but exploration shows the query can be answered without the sets table. Cards and foreign_data tables provide all necessary filtering columns."
+      },
+      {
+        "table": "sets",
+        "column": "isOnlineOnly",
+        "reject_reason": "Originally considered for set-level filtering, but card-level availability column in cards table provides more precise filtering for 'paper-only' cards."
+      },
+      {
+        "table": "sets",
+        "column": "isForeignOnly",
+        "reject_reason": "Originally considered for Japanese language correlation, but foreign_data.language column provides definitive language filtering at card level."
+      },
+      {
+        "table": "sets",
+        "column": "id",
+        "reject_reason": "Originally considered as primary key for joins, but sets table is not needed for this query."
+      },
+      {
+        "table": "sets",
+        "column": "name",
+        "reject_reason": "Originally considered for language indicators, but foreign_data.language column provides definitive language filtering at card level."
+      },
+      {
+        "table": "sets",
+        "column": "type",
+        "reject_reason": "Originally considered for availability format correlation, but card-level availability column provides more precise filtering."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "cards": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Primary key for joining with foreign_data table"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Alternative unique identifier for card identification"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Card name for output display"
+          },
+          {
+            "column_name": "asciiName",
+            "relevance_reason": "Alternative card name for identification"
+          },
+          {
+            "column_name": "availability",
+            "relevance_reason": "Filtering for paper-only availability (must equal 'paper' exactly)"
+          },
+          {
+            "column_name": "isOnlineOnly",
+            "relevance_reason": "Additional verification for paper-only cards (should be 0)"
+          },
+          {
+            "column_name": "multiverseId",
+            "relevance_reason": "Alternative identifier that appears in foreign_data table"
+          }
+        ]
+      },
+      "foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Foreign key for joining with cards table"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Alternative identifier for foreign_data records"
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Filtering for Japanese language cards (exact value 'Japanese')"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Japanese card name for potential output"
+          },
+          {
+            "column_name": "multiverseid",
+            "relevance_reason": "Alternative join key with cards.multiverseId"
+          }
+        ]
+      },
+      "card_games.cards": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "asciiName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "availability",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "isOnlineOnly",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "multiverseId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "multiverseid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.legalities": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.rulings": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.set_translations": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sets": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "isOnlineOnly",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sqlite_sequence": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "legalities",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but legalities table is not needed for availability format or language filtering"
+      },
+      {
+        "table": "legalities",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but legalities table is not needed for availability format or language filtering"
+      },
+      {
+        "table": "rulings",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rulings table is not needed for availability format or language filtering"
+      },
+      {
+        "table": "rulings",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but rulings table is not needed for availability format or language filtering"
+      },
+      {
+        "table": "set_translations",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but set_translations table is for set names, not card language filtering"
+      },
+      {
+        "table": "set_translations",
+        "column": "language",
+        "reject_reason": "Originally marked relevant, but this is for set name translations, not card language filtering"
+      },
+      {
+        "table": "sqlite_sequence",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but sqlite_sequence is a system table unrelated to card data"
+      },
+      {
+        "table": "sets",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but sets table is not needed for core filtering logic"
+      },
+      {
+        "table": "sets",
+        "column": "isOnlineOnly",
+        "reject_reason": "Originally marked relevant, but card-level availability column is sufficient for paper-only filtering"
+      },
+      {
+        "table": "sets",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but set information is not required for the query"
+      },
+      {
+        "table": "sets",
+        "column": "isForeignOnly",
+        "reject_reason": "Originally marked relevant, but language filtering is handled at card level via foreign_data table"
+      },
+      {
+        "table": "sets",
+        "column": "code",
+        "reject_reason": "Originally marked relevant, but set code is not needed for availability or language filtering"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "cards": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Primary key for card identification"
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Foreign key for joining with foreign_data table"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Card name for output"
+          },
+          {
+            "column_name": "asciiName",
+            "relevance_reason": "Alternative card name for identification"
+          },
+          {
+            "column_name": "availability",
+            "relevance_reason": "Filtering for paper-only availability (must equal 'paper' exactly)"
+          },
+          {
+            "column_name": "isOnlineOnly",
+            "relevance_reason": "Additional verification for paper-only cards (should be 0)"
+          }
+        ]
+      },
+      "foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Foreign key for joining with cards table"
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Filtering for Japanese language (must equal 'Japanese')"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Japanese card name for output"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Primary key for foreign_data table"
+          }
+        ]
+      },
+      "card_games.cards": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "asciiName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "availability",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "isOnlineOnly",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.legalities": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.rulings": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.set_translations": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sets": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "isOnlineOnly",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sqlite_sequence": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "cards",
+        "column": "multiverseId",
+        "reject_reason": "Originally marked relevant, but not needed for filtering or joining with foreign_data table"
+      },
+      {
+        "table": "foreign_data",
+        "column": "multiverseid",
+        "reject_reason": "Originally marked relevant, but not needed for filtering or joining with cards table"
+      },
+      {
+        "table": "legalities",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but legalities table is not relevant to availability format or language filtering"
+      },
+      {
+        "table": "legalities",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but legalities table is not relevant to availability format or language filtering"
+      },
+      {
+        "table": "rulings",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rulings table is not relevant to availability format or language filtering"
+      },
+      {
+        "table": "rulings",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but rulings table is not relevant to availability format or language filtering"
+      },
+      {
+        "table": "set_translations",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but set_translations table is not relevant to card language filtering"
+      },
+      {
+        "table": "set_translations",
+        "column": "language",
+        "reject_reason": "Originally marked relevant, but set_translations table is for set names, not card language information"
+      },
+      {
+        "table": "sets",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but sets table is not needed for core filtering logic"
+      },
+      {
+        "table": "sets",
+        "column": "isOnlineOnly",
+        "reject_reason": "Originally marked relevant, but card-level availability and isOnlineOnly columns provide sufficient filtering"
+      },
+      {
+        "table": "sets",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but sets table is not needed for core filtering logic"
+      },
+      {
+        "table": "sqlite_sequence",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but sqlite_sequence is a system table unrelated to the query"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing individual game cards.\n2. Filter the cards to include only those where the availability is limited to the physical (paper) format.\n3. Further filter the cards to include only those where the language is exclusively Japanese.\n4. Combine the filters from steps 2 and 3 to isolate cards that satisfy both conditions simultaneously.\n5. Return the resulting set of cards that meet the combined criteria."
+}

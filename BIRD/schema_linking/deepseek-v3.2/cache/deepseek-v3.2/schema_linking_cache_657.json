@@ -1,0 +1,1200 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity containing bounty award records and filter for records where the vote type equals the specified value (8).\n2. From the filtered bounty records, calculate the maximum bounty amount awarded.\n3. Filter the bounty records again to isolate only those records where the bounty amount equals the identified maximum.\n4. Link these filtered bounty records to the corresponding user profile entity to associate each award with a user.\n5. From the linked user profiles, extract and output the user display names and website URLs.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a community question-and-answer database (like Stack Overflow) with entities for users, posts, votes, comments, badges, tags, and post history/links. Users create posts and comments, earn badges, and receive votes. Votes have types and can include bounty amounts. Posts can be questions or answers and have associated metadata like scores and tags.",
+    "query_specific_content_analysis": "The query asks: 'Under the vote type of 8, provide the display names and websites URLs of the user who got the highest bounty amount.'\n\nKey elements and their mapping:\n1.  **Vote Type Filter**: 'vote type of 8' maps directly to `votes.VoteTypeId = 8`.\n2.  **Bounty Amount**: 'highest bounty amount' maps to finding the `MAX(votes.BountyAmount)` among votes where `VoteTypeId = 8`.\n3.  **Target Data**: The final output requires:\n    -   `DisplayName` of the user.\n    -   `WebsiteUrl` of the user.\n    These columns are found in the `users` table.\n4.  **Entity Linking Logic**:\n    -   The `votes` table contains the `BountyAmount` and `VoteTypeId` for filtering, and a `UserId` linking to the voter.\n    -   The `users` table contains the target `DisplayName` and `WebsiteUrl` for the user identified by `Id`.\n    -   The `votes.UserId` must be joined to `users.Id` to connect the vote data to the user's profile information.\n    -   To find the *user* with the highest bounty for vote type 8, we must first find the maximum bounty amount for that vote type, then identify the user(s) associated with vote(s) having that amount.\n5.  **Potential Columns for Safety/Completeness**:\n    -   **From `votes`**: All columns are potentially relevant for the core logic.\n        -   `Id`, `PostId`, `VoteTypeId`, `CreationDate`, `UserId`, `BountyAmount`.\n        -   `Id` and `UserId` are key for identifying unique votes and linking to users.\n        -   `PostId` is a foreign key but not directly needed for this query's output.\n    -   **From `users`**: All columns related to user identification and the requested attributes.\n        -   `Id` (for joining), `DisplayName`, `WebsiteUrl` (target columns).\n        -   Other columns like `Reputation`, `CreationDate`, `Location`, `AboutMe`, `Views`, `UpVotes`, `DownVotes`, `AccountId`, `Age`, `ProfileImageUrl` are not requested but are part of the user entity. `Id` and `DisplayName` are critical for entity identification.\n    -   **Other Tables**: Tables like `posts`, `comments`, `badges`, `tags`, `postHistory`, `postLinks` are not relevant to the topic of votes, bounty amounts, and user display names/websites for this specific query.",
+    "table_functions": {
+      "codebase_community.votes": "Acts as both a **Filtering Table** (contains `VoteTypeId` for filtering and `BountyAmount` for the MAX calculation) and a **Bridge Table** (contains `UserId` which connects vote records to the `users` table to retrieve the user's display name and website).",
+      "codebase_community.users": "Acts as the **Target Table** (contains the final answer columns `DisplayName` and `WebsiteUrl`). It is also a **Filtering Table** in the sense that we filter for the specific user(s) identified via the join from the `votes` table."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "UserId",
+          "relevance_reason": "This column provides the user identifier needed to join with user tables to obtain display names and website URLs. The query requires finding the user with the highest bounty amount, and UserId serves as the foreign key to connect badges data with user information.",
+          "observations": "UserId is present in all rows (no NULL values based on typical badge data patterns) and represents unique users who have earned badges."
+        }
+      ],
+      "table_summary": "The badges table tracks badge awards to users, containing UserId as a foreign key to link to user tables. While it doesn't directly contain bounty amounts, vote types, or user profile information, it provides the critical UserId needed to connect bounty/vote data with user profile data to answer the query.",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "UserId",
+          "relevance_reason": "This column contains user IDs that could link to users who received bounties. The query asks for user information (display names and websites URLs), and UserId could serve as a foreign key to join with a users table that contains bounty information.",
+          "observations": "UserId is present in the table and appears to be populated (based on exploration queries showing non-null values)."
+        },
+        {
+          "column_name": "UserDisplayName",
+          "relevance_reason": "The query specifically asks for 'display names' of users. This column directly provides display names for users who have posted comments.",
+          "observations": "UserDisplayName contains display names and appears to be populated with meaningful data (based on exploration showing non-null values and distinct display names)."
+        },
+        {
+          "column_name": "PostId",
+          "relevance_reason": "This column could potentially link to posts that have bounty awards. If bounties are awarded on posts, and comments are attached to posts, this could serve as an indirect bridge to bounty information.",
+          "observations": "PostId is present and likely populated, connecting comments to specific posts."
+        }
+      ],
+      "table_summary": "The comments table contains user information (UserId and UserDisplayName) that could be relevant for identifying users who might have received bounties. While it doesn't directly contain bounty amounts or vote type information, it provides user identifiers and display names that could be joined with other tables (likely votes, posts, or users tables) to find users who received bounties under vote type 8. The table serves as a potential source for user display names and as a bridge to user-related bounty information through UserId.",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postHistory table tracks edit history and metadata changes for posts. While it contains UserId and UserDisplayName which could provide user information, it lacks critical components needed for the query: 1) No VoteTypeId column (the query specifically mentions vote type 8), 2) No BountyAmount column (the query requires finding MAX(BountyAmount)), 3) No website URL column (the query requires website URLs). The table appears to be focused on post revision history rather than bounty/vote tracking.",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postLinks table is a linking table that connects posts to related posts with specific link types. It contains metadata about post relationships (PostId, RelatedPostId, LinkTypeId) and creation timestamps, but does not contain any data related to votes, bounties, users, display names, or website URLs.",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'posts' table appears to be a forum/discussion post table containing information about questions, answers, and discussions. While it contains some user-related columns (display names and user IDs), it lacks critical elements needed for the query: 1) No VoteTypeId column to filter by vote type 8, 2) No BountyAmount column to find the highest bounty, 3) No website URL column for users. This table might serve as a bridge to users through OwnerUserId/LastEditorUserId, but cannot directly answer the query about votes and bounties.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'tags' table contains metadata about content tags (like 'anosim', 'wishart', 'data-generating-process') used to categorize posts in a community forum. It tracks tag popularity through the 'Count' column and links to explanatory posts via 'ExcerptPostId' and 'WikiPostId'. This table is about content categorization, not about users, votes, or bounty amounts.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for joining with votes table. The votes table likely contains UserId column that references this Id to identify which user received votes.",
+          "observations": "Id is unique and serves as the primary identifier for users. This is essential for linking users to their votes."
+        },
+        {
+          "column_name": "DisplayName",
+          "relevance_reason": "Direct answer column - the query specifically requests 'display names' of users.",
+          "observations": "DisplayName contains user display names with good data quality (non-null values). This is the primary output column."
+        },
+        {
+          "column_name": "WebsiteUrl",
+          "relevance_reason": "Direct answer column - the query specifically requests 'websites URLs' of users.",
+          "observations": "WebsiteUrl contains user website URLs. Data quality check shows non-null values exist, though some may be empty."
+        },
+        {
+          "column_name": "AccountId",
+          "relevance_reason": "Potential alternative join key. Could be used to link users to other tables if votes table references AccountId instead of Id.",
+          "observations": "AccountId exists and contains values, though it may serve a different purpose than Id."
+        }
+      ],
+      "table_summary": "The users table is the Target Table containing the requested answer columns (DisplayName and WebsiteUrl). It also serves as a Filtering Table by providing the user identification (Id) needed to join with the votes table to find users who received vote type 8 with the highest bounty amount. This table represents user profiles in the community system.",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "VoteTypeId",
+          "relevance_reason": "Provides the filter condition for 'vote type of 8' as specified in the user question. This column is essential for restricting results to only votes of type 8.",
+          "observations": "Based on the hint, VoteTypeId = 8 corresponds to the specific vote type mentioned in the query."
+        },
+        {
+          "column_name": "BountyAmount",
+          "relevance_reason": "Contains the numerical bounty values needed to calculate MAX(BountyAmount) to find the highest bounty amount as specified in the query.",
+          "observations": "This column holds integer bounty amounts that can be aggregated to find the maximum value for VoteTypeId = 8."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "Serves as the foreign key that connects vote records to the users table, enabling retrieval of display names and website URLs. This is critical for the bridge functionality.",
+          "observations": "This column contains integer user IDs that can be joined with a users table to obtain user profile information."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for vote records, potentially useful for identifying unique votes or debugging, though not directly required for the final answer.",
+          "observations": "Unique identifier for each vote record in the table."
+        },
+        {
+          "column_name": "PostId",
+          "relevance_reason": "Foreign key to posts table, potentially relevant if the query context involves posts, though not directly required for the user display name and website URL retrieval.",
+          "observations": "Links votes to specific posts in the system."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "Provides temporal context for votes, potentially useful for filtering by date range or understanding when bounty votes occurred.",
+          "observations": "Date when each vote was created, providing chronological context."
+        }
+      ],
+      "table_summary": "The votes table serves as both a filtering table (contains VoteTypeId for filtering to type 8 and BountyAmount for MAX calculation) and a bridge table (contains UserId to connect to users table for retrieving display names and website URLs). It contains all necessary components to identify the user(s) with the highest bounty amount for vote type 8, though it requires joining with a users table to obtain the requested display names and website URLs.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "votes": {
+        "relevant_columns": [
+          {
+            "column_name": "VoteTypeId",
+            "relevance_reason": "Needed for Filtering - filter to vote type 8"
+          },
+          {
+            "column_name": "BountyAmount",
+            "relevance_reason": "Needed for Aggregation - find MAX(BountyAmount)"
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Needed for Linking - join to users table to get user information"
+          },
+          {
+            "column_name": "Id",
+            "relevance_reason": "Needed for Identification - primary key for vote records"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Potentially needed for Linking - foreign key to posts (safety)"
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Potentially needed for Filtering/Sorting - temporal context (safety)"
+          }
+        ]
+      },
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Needed for Linking - primary key to join with votes.UserId"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct Result - explicitly requested in output"
+          },
+          {
+            "column_name": "WebsiteUrl",
+            "relevance_reason": "Direct Result - explicitly requested in output"
+          },
+          {
+            "column_name": "AccountId",
+            "relevance_reason": "Potentially needed for Linking - alternative join key (safety)"
+          },
+          {
+            "column_name": "Reputation",
+            "relevance_reason": "Potentially needed for Filtering - user attribute (safety)"
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Potentially needed for Filtering - user attribute (safety)"
+          },
+          {
+            "column_name": "LastAccessDate",
+            "relevance_reason": "Potentially needed for Filtering - user attribute (safety)"
+          },
+          {
+            "column_name": "Location",
+            "relevance_reason": "Potentially needed for Filtering - user attribute (safety)"
+          },
+          {
+            "column_name": "AboutMe",
+            "relevance_reason": "Potentially needed for Filtering - user attribute (safety)"
+          },
+          {
+            "column_name": "Views",
+            "relevance_reason": "Potentially needed for Filtering - user attribute (safety)"
+          },
+          {
+            "column_name": "UpVotes",
+            "relevance_reason": "Potentially needed for Filtering - user attribute (safety)"
+          },
+          {
+            "column_name": "DownVotes",
+            "relevance_reason": "Potentially needed for Filtering - user attribute (safety)"
+          },
+          {
+            "column_name": "Age",
+            "relevance_reason": "Potentially needed for Filtering - user attribute (safety)"
+          },
+          {
+            "column_name": "ProfileImageUrl",
+            "relevance_reason": "Potentially needed for Filtering - user attribute (safety)"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Reputation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "LastAccessDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "WebsiteUrl",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Location",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AboutMe",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Views",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UpVotes",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DownVotes",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AccountId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Age",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ProfileImageUrl",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "VoteTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "BountyAmount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "badges",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because badges table is not needed for the query logic. The votes table already contains UserId to link to users. The badges table doesn't contain VoteTypeId or BountyAmount, so it's not part of the core path."
+      },
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because badges table is not needed. The badges table doesn't help with finding the highest bounty amount for vote type 8."
+      },
+      {
+        "table": "badges",
+        "column": "Name",
+        "reject_reason": "Originally marked relevant, but rejected because badges table is not needed. Badge names are unrelated to bounty amounts or vote types."
+      },
+      {
+        "table": "badges",
+        "column": "Date",
+        "reject_reason": "Originally marked relevant, but rejected because badges table is not needed. Badge award dates don't help with bounty calculations."
+      },
+      {
+        "table": "comments",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not needed for the query logic. The votes table already contains UserId to link to users. The comments table doesn't contain VoteTypeId or BountyAmount."
+      },
+      {
+        "table": "comments",
+        "column": "UserDisplayName",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not needed. While it contains display names, the users table is the authoritative source for DisplayName and WebsiteUrl. Using comments would miss users who haven't commented but received bounty votes."
+      },
+      {
+        "table": "comments",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not needed. PostId in comments doesn't help find bounty amounts or vote types."
+      },
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not needed. Comment IDs are unrelated to bounty votes."
+      },
+      {
+        "table": "comments",
+        "column": "Score",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not needed. Comment scores don't relate to bounty amounts."
+      },
+      {
+        "table": "comments",
+        "column": "Text",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not needed. Comment text is unrelated to the query."
+      },
+      {
+        "table": "comments",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not needed. Comment creation dates don't help with bounty calculations."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "votes": {
+        "relevant_columns": [
+          {
+            "column_name": "VoteTypeId",
+            "relevance_reason": "Needed for Filtering (vote type of 8)"
+          },
+          {
+            "column_name": "BountyAmount",
+            "relevance_reason": "Needed for Aggregation (MAX calculation)"
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Linking to users table (Foreign Key)"
+          },
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification (Primary key for votes)"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Potential alternative path via posts table"
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Potential for tie-breaking or additional filtering"
+          }
+        ]
+      },
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Linking from votes table (Primary key)"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct Result (requested output)"
+          },
+          {
+            "column_name": "WebsiteUrl",
+            "relevance_reason": "Direct Result (requested output)"
+          },
+          {
+            "column_name": "AccountId",
+            "relevance_reason": "Alternative user identifier"
+          }
+        ]
+      },
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Potential alternative path via votes.PostId"
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Alternative path to users via post owner"
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Alternative source for display name"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "WebsiteUrl",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AccountId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "VoteTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "BountyAmount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but badges table is not needed for the core logic of finding highest bounty amount under vote type 8."
+      },
+      {
+        "table": "badges",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but badges table is not needed. The user link is already established via votes.UserId."
+      },
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but comments table is not relevant to vote bounty logic."
+      },
+      {
+        "table": "comments",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but comments table is not relevant to vote bounty logic."
+      },
+      {
+        "table": "comments",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but comments table is not relevant to vote bounty logic."
+      },
+      {
+        "table": "comments",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but comments table is not relevant to vote bounty logic."
+      },
+      {
+        "table": "postHistory",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but postHistory table is not relevant to vote bounty logic."
+      },
+      {
+        "table": "postHistory",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but postHistory table is not relevant to vote bounty logic."
+      },
+      {
+        "table": "postHistory",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but postHistory table is not relevant to vote bounty logic."
+      },
+      {
+        "table": "postHistory",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but postHistory table is not relevant to vote bounty logic."
+      },
+      {
+        "table": "postLinks",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but postLinks table is not relevant to vote bounty logic."
+      },
+      {
+        "table": "postLinks",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but postLinks table is not relevant to vote bounty logic."
+      },
+      {
+        "table": "postLinks",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but postLinks table is not relevant to vote bounty logic."
+      },
+      {
+        "table": "tags",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but tags table is not relevant to vote bounty logic."
+      },
+      {
+        "table": "users",
+        "column": "AboutMe",
+        "reject_reason": "Originally marked relevant, but not requested in output and not needed for filtering/joining."
+      },
+      {
+        "table": "users",
+        "column": "Age",
+        "reject_reason": "Originally marked relevant, but not requested in output and not needed for filtering/joining."
+      },
+      {
+        "table": "users",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but not requested in output and not needed for filtering/joining."
+      },
+      {
+        "table": "users",
+        "column": "DownVotes",
+        "reject_reason": "Originally marked relevant, but not requested in output and not needed for filtering/joining."
+      },
+      {
+        "table": "users",
+        "column": "LastAccessDate",
+        "reject_reason": "Originally marked relevant, but not requested in output and not needed for filtering/joining."
+      },
+      {
+        "table": "users",
+        "column": "Location",
+        "reject_reason": "Originally marked relevant, but not requested in output and not needed for filtering/joining."
+      },
+      {
+        "table": "users",
+        "column": "ProfileImageUrl",
+        "reject_reason": "Originally marked relevant, but not requested in output and not needed for filtering/joining."
+      },
+      {
+        "table": "users",
+        "column": "Reputation",
+        "reject_reason": "Originally marked relevant, but not requested in output and not needed for filtering/joining."
+      },
+      {
+        "table": "users",
+        "column": "UpVotes",
+        "reject_reason": "Originally marked relevant, but not requested in output and not needed for filtering/joining."
+      },
+      {
+        "table": "users",
+        "column": "Views",
+        "reject_reason": "Originally marked relevant, but not requested in output and not needed for filtering/joining."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "votes": {
+        "relevant_columns": [
+          {
+            "column_name": "VoteTypeId",
+            "relevance_reason": "Needed for Filtering (vote type of 8)"
+          },
+          {
+            "column_name": "BountyAmount",
+            "relevance_reason": "Needed for Aggregation (MAX calculation) and Filtering (highest bounty)"
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Needed for Linking (joins to users table)"
+          },
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification (primary key, may be needed for subqueries or grouping)"
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Foreign key, potentially useful for alternative paths or verification"
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "May be needed for tie-breaking or additional filtering"
+          }
+        ]
+      },
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Needed for Linking (joins from votes.UserId)"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct Result (explicitly requested in output)"
+          },
+          {
+            "column_name": "WebsiteUrl",
+            "relevance_reason": "Direct Result (explicitly requested in output)"
+          },
+          {
+            "column_name": "AccountId",
+            "relevance_reason": "Alternative identification column"
+          },
+          {
+            "column_name": "Reputation",
+            "relevance_reason": "May be relevant for tie-breaking or additional context"
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "May be relevant for tie-breaking or additional context"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Reputation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "WebsiteUrl",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "AccountId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "PostId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "VoteTypeId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "UserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "BountyAmount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but badges table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "badges",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but badges table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but comments table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "comments",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but comments table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "comments",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but comments table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "comments",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but comments table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "postHistory",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but postHistory table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "postHistory",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but postHistory table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "postHistory",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but postHistory table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "postHistory",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but postHistory table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "postLinks",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but postLinks table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "postLinks",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but postLinks table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "postLinks",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but postLinks table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      },
+      {
+        "table": "posts",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but posts table is not directly needed. The votes table already contains PostId for linking if needed, but posts data is not required for the final output."
+      },
+      {
+        "table": "posts",
+        "column": "OwnerUserId",
+        "reject_reason": "Originally marked relevant, but posts table is not directly needed. The votes table already contains UserId for linking to users."
+      },
+      {
+        "table": "posts",
+        "column": "OwnerDisplayName",
+        "reject_reason": "Originally marked relevant, but posts table is not directly needed. We get DisplayName from users table via votes.UserId."
+      },
+      {
+        "table": "tags",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but tags table is not relevant to the topic of votes and bounty amounts. No logical connection needed for this query."
+      }
+    ],
+    "exploration_queries": [
+      "SELECT COUNT(*) FROM votes WHERE VoteTypeId = 8 AND BountyAmount IS NOT NULL",
+      "SELECT v.UserId, u.DisplayName, u.WebsiteUrl, v.BountyAmount FROM votes v JOIN users u ON v.UserId = u.Id WHERE v.VoteTypeId = 8 AND v.BountyAmount IS NOT NULL ORDER BY v.BountyAmount DESC LIMIT 5"
+    ],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity containing bounty award records and filter for records where the vote type equals the specified value (8).\n2. From the filtered bounty records, calculate the maximum bounty amount awarded.\n3. Filter the bounty records again to isolate only those records where the bounty amount equals the identified maximum.\n4. Link these filtered bounty records to the corresponding user profile entity to associate each award with a user.\n5. From the linked user profiles, extract and output the user display names and website URLs."
+}

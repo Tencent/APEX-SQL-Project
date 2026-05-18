@@ -1,0 +1,947 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing loan contracts.\n2. Filter contracts to only include those with an active or running status.\n3. Identify the entity representing financial transactions related to these contracts.\n4. Link each transaction to its corresponding contract.\n5. Filter transactions to only include those that trigger a statement issuance after the transaction occurs.\n6. For each qualifying contract, calculate the average loan amount across its qualifying transactions.\n7. Aggregate the results to compute the overall average loan amount across all qualifying contracts.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking database schema tracking clients, accounts, loans, transactions, and related financial activities. The core entities are clients (financial.client) who are linked to accounts (financial.account) via dispositions (financial.disp). Accounts can have loans (financial.loan), transactions (financial.trans), orders (financial.order), and cards (financial.card). The district table (financial.district) provides geographic and demographic information about branch locations.",
+    "query_specific_content_analysis": "The query asks for 'the average amount of loan which are still on running contract with statement issuance after each transaction.' This requires a multi-step logical process:\n1.  **Identify Loan Contracts**: The `financial.loan` table contains all loan contracts, identified by `loan_id`. The loan `amount` is the target for averaging.\n2.  **Filter Running Contracts**: The `status` column in `financial.loan` must be filtered. Based on the hint, status 'C' (running contract, OK so far) and 'D' (running contract, client in debt) qualify as 'still on running contract'.\n3.  **Link to Transactions**: Loans are linked to accounts via `account_id`. Transactions are also linked to accounts via `account_id`. Therefore, to find transactions related to a specific loan, we must join `loan` and `trans` on `account_id`.\n4.  **Filter Transactions for Statement Issuance**: The query specifies 'statement issuance after each transaction.' In the `financial.trans` table, the `k_symbol` column characterizes the transaction. The value 'SLUZBY' stands for 'payment for statement' (as per schema description), which matches 'statement issuance'.\n5.  **Account for Statement Issuance Frequency**: The query's phrasing 'with statement issuance after each transaction' could also relate to the account's frequency setting. The `frequency` column in `financial.account` has a value 'POPLATEK PO OBRATU', which the hint indicates stands for 'issuance after transaction'. This provides an alternative or additional filter for accounts configured to generate statements per transaction.\n6.  **Calculate Average**: For each qualifying loan (running status, linked to an account with qualifying transactions/account frequency), we consider its `amount`. The final answer is the average of these loan amounts.\n\n**Key Columns Identified:**\n- **From `financial.loan`**: `loan_id` (entity ID), `account_id` (join key), `amount` (target value), `status` (filter: 'C', 'D').\n- **From `financial.trans`**: `trans_id` (entity ID), `account_id` (join key), `k_symbol` (filter: 'SLUZBY').\n- **From `financial.account`**: `account_id` (entity ID & join key), `frequency` (filter: 'POPLATEK PO OBRATU').\n- **Potential Bridge/Filter Tables**: `financial.disp` contains `account_id` and `client_id`, which might be needed if filtering by client attributes becomes relevant, though not specified in the current query.",
+    "table_functions": {
+      "financial.loan": "Acts as the **Target Table** containing the core entity (`loan_id`) and the value to be averaged (`amount`). It is also a **Filtering Table** via its `status` column ('C' or 'D'). Its `account_id` is a critical join key.",
+      "financial.trans": "Acts as a **Filtering Table** to identify transactions that trigger statement issuance via its `k_symbol` column (value 'SLUZBY'). Its `account_id` is a critical join key to link transactions to loans via the shared account.",
+      "financial.account": "Acts as a **Filtering Table** via its `frequency` column (value 'POPLATEK PO OBRATU') to identify accounts configured for statement issuance after each transaction. Its `account_id` is a central entity identifier and join key, connecting loans, transactions, and dispositions.",
+      "financial.disp": "Acts as a potential **Bridge Table** connecting clients (`client_id`) to accounts (`account_id`). While not directly required for the core loan-transaction-account link, it may be necessary if the query scope expands to include client-based filtering. It also identifies account ownership/type via its `type` column.",
+      "financial.client": "Not a primary table for this query. It would only become a **Filtering Table** if the query required filtering loans based on client attributes (e.g., gender, age).",
+      "financial.card": "Not relevant to the query topic (loans and statement issuance).",
+      "financial.order": "Not relevant to the query topic (loans and statement issuance).",
+      "financial.district": "Not relevant to the query topic (loans and statement issuance)."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Primary key and join key that connects to loans, transactions, and dispositions tables. Essential for identifying which loans belong to which accounts.",
+          "observations": "Based on schema, this is the primary identifier for accounts and will be used to join with loan tables."
+        },
+        {
+          "column_name": "frequency",
+          "relevance_reason": "Contains the filter condition 'POPLATEK PO OBRATU' which identifies accounts configured for statement issuance after each transaction, as specified in the query.",
+          "observations": "Based on schema description, this column has values including 'POPLATEK PO OBRATU' which matches the hint about statement issuance after transaction."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Foreign key that may connect to district/location information. Could be relevant if loan analysis needs geographic context or if district information is needed for filtering.",
+          "observations": "Based on schema, this represents branch location and could be relevant for additional filtering or grouping."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Account creation date. Could be relevant for temporal filtering (e.g., only loans from accounts created within a certain period) or for understanding account tenure.",
+          "observations": "Based on schema, this is the account creation date in YYMMDD format."
+        }
+      ],
+      "table_summary": "The 'account' table serves as a critical filtering and joining table for answering the query. It provides: 1) The 'frequency' column with value 'POPLATEK PO OBRATU' to filter accounts with statement issuance after each transaction, 2) The 'account_id' as the primary join key to connect with loan tables where loan amounts and statuses are stored, and 3) Additional context through 'district_id' and 'date' columns that may support more refined analysis. This table does not contain loan amounts or status directly but is essential for identifying the correct subset of accounts that meet the query's conditions.",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'card' table contains information about credit cards (junior, classic, gold types) with issuance dates and links to dispositions. It does not contain any loan-related data, amount columns, status information, or transaction/statement issuance details. The table is fundamentally about credit cards, not loans, and lacks all critical elements needed to answer the query about average loan amounts with specific contract status and statement issuance conditions.",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'client' table contains demographic information about banking clients (gender, birth date, district location) and serves as a master reference table for client identification. It does not contain any loan-related data, loan status information, transaction details, or statement issuance information required to answer the query about average loan amounts for running contracts with specific transaction-based statement issuance.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is a critical foreign key that connects to loan/account tables. The query asks about 'loan' and 'contract', which likely reside in account or loan tables. This column provides the bridge to access loan-specific data like loan amount, status, and transaction details.",
+          "observations": "Based on schema description, this column represents account id numbers and is likely populated (no exploration results available to confirm data quality)."
+        },
+        {
+          "column_name": "client_id",
+          "relevance_reason": "The query may require client-based filtering or aggregation. While not directly mentioned, loans are associated with clients, and this provides the connection to client information if needed for filtering or additional context.",
+          "observations": "Based on schema description, this column represents client id numbers and serves as a foreign key to client tables."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "This column identifies account ownership/access type ('OWNER', 'USER', 'DISPONENT'). It may be needed to filter which accounts/clients are relevant for loan calculations (e.g., only 'OWNER' accounts for loan eligibility).",
+          "observations": "Based on schema description, contains values 'OWNER', 'USER', and 'DISPONENT' which define disposition types for accounts."
+        }
+      ],
+      "table_summary": "The 'disp' table serves as a bridge table connecting clients to accounts with disposition type information. While it doesn't directly contain loan amounts, contract statuses, or transaction details, it provides the critical link (account_id) needed to join to tables that do contain this information. The table's role is essential for connecting client and account data to loan and transaction data required to answer the query about average loan amounts with specific contract and statement conditions.",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'district' table contains demographic and economic statistics for geographical districts, including population counts, unemployment rates, average salaries, crime statistics, and municipality distributions. It appears to be a reference table for district-level information in a financial database context, but does not contain any loan, contract, statement, or transaction data.",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "loan_id",
+          "relevance_reason": "Primary key for identifying unique loans. Essential for counting distinct loans and ensuring correct aggregation.",
+          "observations": "Unique identifier for each loan record."
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Foreign key that links to account information. Critical for joining with other tables that might contain transaction/statement issuance details.",
+          "observations": "Connects loans to specific accounts; needed to potentially filter by transaction-related attributes."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "Directly contains the loan amount values that need to be averaged. This is the target metric for the query.",
+          "observations": "Numerical column representing loan amounts in USD; required for AVG() calculation."
+        },
+        {
+          "column_name": "status",
+          "relevance_reason": "Contains the filter condition for 'running contracts' (values 'C' and 'D'). Essential for restricting the calculation to relevant loans.",
+          "observations": "Contains values 'A', 'B', 'C', 'D' where 'C' and 'D' represent running contracts as specified in the hint."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "May be relevant for temporal filtering or understanding loan lifecycle, though not explicitly required for the core query.",
+          "observations": "Date when loan was approved; could be used for additional temporal analysis."
+        },
+        {
+          "column_name": "duration",
+          "relevance_reason": "Could be relevant for understanding loan characteristics, though not directly required for the average amount calculation.",
+          "observations": "Loan duration in months; provides context about loan terms."
+        },
+        {
+          "column_name": "payments",
+          "relevance_reason": "Monthly payment amount; could be relevant for understanding loan performance or filtering criteria.",
+          "observations": "Monthly payment amount; provides financial context about the loan."
+        }
+      ],
+      "table_summary": "The 'loan' table is the core table containing loan information including amounts, status, and account associations. It directly provides: 1) The 'amount' column for calculating the average, 2) The 'status' column for filtering to running contracts ('C' and 'D'), and 3) The 'account_id' for potentially joining with other tables that might contain transaction/statement issuance details. While the table doesn't directly contain 'statement issuance' information, it provides the essential loan data that would need to be filtered based on transaction patterns from other tables.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'order' table contains payment transaction records including loan payments (UVER), but lacks critical loan contract status information and statement issuance data needed to answer the query about 'average amount of loan which are still on running contract with statement issuance after each transaction'.",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Critical foreign key to join with loans table to identify running contracts and loan amounts. The query requires linking transactions to loans to filter by loan status and calculate average loan amount.",
+          "observations": "From schema: Foreign key to account table. Essential for bridging transactions to loans."
+        },
+        {
+          "column_name": "k_symbol",
+          "relevance_reason": "Contains 'SLUZBY' value which represents statement issuance transactions. The query specifically mentions 'statement issuance after each transaction'.",
+          "observations": "From schema: Contains transaction characterization including 'SLUZBY' for payment for statement."
+        },
+        {
+          "column_name": "operation",
+          "relevance_reason": "May contain 'POPLATEK PO OBRATU' which the hint indicates stands for 'issuance after transaction'. This could be an alternative or complementary filter for statement issuance.",
+          "observations": "From schema: Contains transaction modes including various withdrawal and transfer operations."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "Contains transaction amounts which may be needed for calculations related to loan amounts or transaction analysis.",
+          "observations": "From schema: Transaction amount in USD. Numerical column suitable for aggregation."
+        },
+        {
+          "column_name": "trans_id",
+          "relevance_reason": "Unique identifier for transactions. May be needed for counting distinct transactions or joining with other tables.",
+          "observations": "From schema: Primary key for transaction table."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Transaction date could be relevant for temporal filtering or ordering of statement issuances.",
+          "observations": "From schema: Date of transaction in DATE format."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Credit/debit categorization ('PRIJEM'/'VYDAJ') may be relevant for filtering transaction types related to statement issuance.",
+          "observations": "From schema: Contains 'PRIJEM' (credit) and 'VYDAJ' (withdrawal) values."
+        }
+      ],
+      "table_summary": "The 'trans' table serves as a critical filtering and bridging table. It contains: 1) The 'k_symbol' column with 'SLUZBY' value to identify statement issuance transactions, 2) The 'account_id' foreign key to link transactions to loan accounts, 3) Transaction details that may help identify 'issuance after transaction' patterns. While it doesn't contain loan amounts or status directly, it provides the essential bridge to the loans table via account_id and the filter for statement issuance transactions via k_symbol/operation columns.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Identification - Primary key for unique loan identification"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to join with account and transaction tables"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation - Target value for calculating average loan amount"
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Filtering - Must filter for 'C' (running contract, OK) and 'D' (running contract, client in debt)"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification/Linking - Primary key for accounts, connects loans and transactions"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Filtering - Contains 'POPLATEK PO OBRATU' for accounts with statement issuance after each transaction"
+          }
+        ]
+      },
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Identification - Primary key for unique transaction identification"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to join with loan and account tables"
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Filtering - Contains 'SLUZBY' value for statement issuance transactions"
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Filtering - May contain transaction modes relevant to statement issuance patterns"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key that connects accounts to clients (potential bridge)"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Foreign key to client table if client-based filtering becomes relevant"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - May be needed to filter account ownership types ('OWNER', 'USER', 'DISPONENT')"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "loan",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because temporal filtering is not specified in the query. The query focuses on current running contracts, not specific time periods."
+      },
+      {
+        "table": "loan",
+        "column": "duration",
+        "reject_reason": "Originally marked relevant, but rejected because loan duration is not required for calculating average amount of running contracts with statement issuance."
+      },
+      {
+        "table": "loan",
+        "column": "payments",
+        "reject_reason": "Originally marked relevant, but rejected because monthly payment amounts are not needed for the average loan amount calculation or filtering criteria."
+      },
+      {
+        "table": "account",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but rejected because geographic location filtering is not specified in the query about loan amounts and statement issuance."
+      },
+      {
+        "table": "account",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because account creation date is not required for filtering running loans with statement issuance after transactions."
+      },
+      {
+        "table": "trans",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because transaction amounts are not needed for calculating average loan amounts. Only loan.amount is required for aggregation."
+      },
+      {
+        "table": "trans",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because transaction dates are not specified as filtering criteria in the query about statement issuance patterns."
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because credit/debit categorization ('PRIJEM'/'VYDAJ') is not specified as relevant to statement issuance filtering in the query."
+      },
+      {
+        "table": "trans",
+        "column": "balance",
+        "reject_reason": "Originally marked relevant, but rejected because account balance after transaction is not required for identifying statement issuance or calculating average loan amounts."
+      },
+      {
+        "table": "trans",
+        "column": "bank",
+        "reject_reason": "Originally marked relevant, but rejected because partner bank information is not relevant to statement issuance or loan amount calculations."
+      },
+      {
+        "table": "trans",
+        "column": "account",
+        "reject_reason": "Originally marked relevant, but rejected because partner account numbers are not needed for the core query about loans and statement issuance."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Identification - Primary key for loan entities"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to connect to account and transaction tables"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation - Target value for average calculation"
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Filtering - Must be 'C' or 'D' for running contracts"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering - May be needed for temporal constraints on loan approval"
+          }
+        ]
+      },
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Identification - Primary key for transaction entities"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to connect to loan and account tables"
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Filtering - Value 'SLUZBY' indicates statement issuance transactions"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering - May be needed for temporal constraints on transactions"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification & Linking - Primary key and central join point"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Filtering - Value 'POPLATEK PO OBRATU' indicates statement issuance after each transaction"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering - May be needed for temporal constraints on account creation"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Foreign key to client table (potential bridge)"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - May be needed to identify account ownership type"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification - Primary key for client entities"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because order table is not relevant to loan statement issuance query"
+      },
+      {
+        "table": "order",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because order table is not relevant to loan statement issuance query"
+      },
+      {
+        "table": "order",
+        "column": "k_symbol",
+        "reject_reason": "Originally marked relevant, but rejected because order table is not relevant to loan statement issuance query"
+      },
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because card table is not relevant to loan statement issuance query"
+      },
+      {
+        "table": "trans",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because we only need transaction identification and filtering, not transaction amounts"
+      },
+      {
+        "table": "trans",
+        "column": "operation",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for statement issuance filtering"
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for statement issuance filtering"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Identification - Primary key for loan entities"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to connect to account and transaction tables"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation - Target value for average calculation"
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Filtering - Must be 'C' or 'D' for running contracts"
+          }
+        ]
+      },
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Identification - Primary key for transaction entities"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to connect to loan and account tables"
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Filtering - Value 'SLUZBY' indicates statement issuance transactions"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification & Linking - Primary key and central join point"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Filtering - Value 'POPLATEK PO OBRATU' indicates statement issuance after each transaction"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Foreign key to client table (potential bridge)"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - May be needed if query scope expands to client ownership types"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification - Primary key for client entities"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because 'order' table is not relevant to loan transactions or statement issuance topic"
+      },
+      {
+        "table": "order",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but rejected because 'order' table is not relevant to loan transactions or statement issuance topic"
+      },
+      {
+        "table": "order",
+        "column": "k_symbol",
+        "reject_reason": "Originally marked relevant, but rejected because 'order' table is not relevant to loan transactions or statement issuance topic"
+      },
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because 'card' table is not relevant to loan transactions or statement issuance topic"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing loan contracts.\n2. Filter contracts to only include those with an active or running status.\n3. Identify the entity representing financial transactions related to these contracts.\n4. Link each transaction to its corresponding contract.\n5. Filter transactions to only include those that trigger a statement issuance after the transaction occurs.\n6. For each qualifying contract, calculate the average loan amount across its qualifying transactions.\n7. Aggregate the results to compute the overall average loan amount across all qualifying contracts."
+}

@@ -1,0 +1,695 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1.  Identify the entity (table) containing vote records and their creation timestamps.\n2.  Group the vote records by their creation date (extracting the date part from the timestamp if necessary).\n3.  Count the number of votes for each creation date.\n4.  Determine the maximum vote count from the grouped results.\n5.  Select the creation date(s) associated with that maximum count.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a community question-answer database (similar to Stack Exchange) with tables for user management, content creation, and interactions. The database tracks users, their posts (questions/answers), comments, badges, tags, post history, post links, and votes. The core entities are users (users table), content (posts, comments), and interactions (votes, badges).",
+    "query_specific_content_analysis": "The query asks for 'the creation date of the maximum number of votes.' This requires: 1) A table containing vote records - the 'votes' table is the primary target. 2) Within votes, we need to count votes per creation date. The 'Id' column uniquely identifies each vote for counting. The 'CreationDate' column (DATE type in votes) provides the date to group by. 3) The logic is: GROUP BY CreationDate, COUNT(Id), then find the date(s) with the maximum count. No filtering or joining is explicitly required, as the question is about aggregate vote statistics across all votes. All columns in the votes table are potentially relevant: 'Id' (for counting), 'CreationDate' (for grouping), 'PostId' (if needing to verify vote-to-post linkage), 'VoteTypeId' (if vote type matters, though not specified), 'UserId' (if voter identity matters), 'BountyAmount' (if bounty votes are special). Given the instruction to identify ALL potential columns, we keep all columns from the votes table for safety, as they relate to vote entity identification and attributes.",
+    "table_functions": {
+      "codebase_community.votes": "Acts as the TARGET TABLE containing the core vote records. It provides the 'Id' column for counting distinct votes and the 'CreationDate' column for grouping to find the date with maximum vote count. Also contains other vote attributes (PostId, VoteTypeId, UserId, BountyAmount) that could be relevant if filtering or additional analysis is needed.",
+      "codebase_community.posts": "Could serve as a FILTERING TABLE if the query required restricting votes to specific post types (e.g., only votes on questions). Contains 'Id' (links to votes.PostId), 'PostTypeId', 'CreaionDate' (note typo), 'Score', etc. Not directly needed for the basic query but potentially relevant if vote context matters.",
+      "codebase_community.users": "Could serve as a FILTERING TABLE if the query required restricting votes by user attributes (e.g., reputation). Contains 'Id' (links to votes.UserId), 'Reputation', 'CreationDate', etc. Not directly needed for the basic query.",
+      "codebase_community.comments": "Not directly relevant. Contains its own 'CreationDate' and 'Id', but these are for comments, not votes. Could be relevant only if votes were somehow linked to comments (no direct link in schema).",
+      "codebase_community.badges": "Not directly relevant. Tracks user achievements, not votes.",
+      "codebase_community.postHistory": "Not directly relevant. Tracks post edits, not votes.",
+      "codebase_community.postLinks": "Not directly relevant. Tracks links between posts, not votes.",
+      "codebase_community.tags": "Not directly relevant. Tracks post tags, not votes."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'badges' table tracks user achievements (badges) in a community system, recording when users earn specific badges. It contains badge IDs, user IDs, badge names, and award dates. This table is fundamentally about user recognition and achievements, not about voting activities or vote creation.",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'comments' table stores user comments on posts, including comment metadata (Id, PostId, CreationDate, UserId) and content (Text, UserDisplayName, Score). While it contains a 'CreationDate' column and an 'Id' column that could be counted, these pertain to comments, not votes. There is no direct link to votes in the schema, and the table does not contain vote-related data. The table's topic (comments) does not match the query's topic (votes).",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postHistory table tracks the edit and comment history of posts in a community forum system. It contains timestamps (CreationDate) of when post edits/comments were made, user information for who made the edits, and the content of the edits. While it has a CreationDate column and entity identifiers (Id, PostId), these relate to post editing events, not voting events. The table description explicitly states it 'tracks post edits, not votes,' confirming it doesn't contain the vote data needed to answer 'the creation date of the maximum number of votes.'",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postLinks table tracks relationships between posts (duplicates, references, etc.) with columns for link IDs, creation timestamps, source post IDs, target post IDs, and link types. While it contains a CreationDate column and an Id column that could be counted, these relate to post links, not votes. The table has no columns related to votes, vote counts, or voting activity. It cannot answer the query about 'maximum number of votes' as it doesn't track votes at all.",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for posts; needed to join with votes table to count votes per post. The hint mentions 'Count(Id)' which suggests counting posts/votes by Id.",
+          "observations": "Column exists and appears to be unique based on schema description. Exploration would confirm uniqueness and data quality."
+        },
+        {
+          "column_name": "CreaionDate",
+          "relevance_reason": "Contains the creation date of posts; the query asks for 'creation date of the maximum number of votes'. This column will be grouped to find which date has the most votes.",
+          "observations": "Column exists (note typo in name). Exploration would check for NULL values and date range validity."
+        },
+        {
+          "column_name": "Score",
+          "relevance_reason": "Potentially represents vote count or score; the query mentions 'votes' and this column might directly contain vote counts. Even if not, it could be related to voting metrics.",
+          "observations": "Integer column described as 'score of the post'. Exploration would determine if this correlates with vote counts."
+        },
+        {
+          "column_name": "PostTypeId",
+          "relevance_reason": "May be needed to filter by post type (e.g., only count votes on questions vs answers). Different post types might have different voting patterns.",
+          "observations": "Integer column representing post type id. Exploration would show distinct values and distribution."
+        },
+        {
+          "column_name": "ParentId",
+          "relevance_reason": "Identifies parent-child relationships between posts (questions and answers). May be needed to distinguish between voting on questions vs answers.",
+          "observations": "Integer column; NULL for root posts (questions), non-NULL for answers. Exploration would show distribution."
+        }
+      ],
+      "table_summary": "The 'posts' table contains information about forum posts including their creation dates, scores, and identifiers. It serves as a BRIDGE/FILTER table for the query: it provides the 'CreaionDate' column needed to answer the query directly, and contains 'Id' which can join to a votes table (if one exists) to count votes per post. The 'Score' column may directly represent vote counts. The table also contains filtering columns like 'PostTypeId' and 'ParentId' that may be needed to restrict which posts' votes are counted.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "A dimension table containing metadata about tags used to categorize posts, including tag identifiers, names, popularity counts (based on post usage), and references to explanatory posts. It does not contain vote data or temporal information needed to answer the user's question about creation dates of maximum votes.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "This is the primary key for users and likely serves as a foreign key in a votes table (e.g., votes.UserId). It's essential for joining users with votes to count votes per user creation date.",
+          "observations": "Based on schema description, this is the user id. Exploration would confirm it's unique and non-null, making it a reliable join key."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "The query asks for 'creation date' where maximum votes occur. This column contains the date when each user account was created, which is needed to group votes by user creation date.",
+          "observations": "Based on schema, contains datetime values. Exploration would show date granularity and distribution."
+        },
+        {
+          "column_name": "UpVotes",
+          "relevance_reason": "Potentially contains vote counts directly in the users table. The query asks about 'number of votes' - this could be a source of vote data without needing to join to another table.",
+          "observations": "Integer column representing number of upvotes per user. Exploration would show if this contains meaningful vote data."
+        },
+        {
+          "column_name": "DownVotes",
+          "relevance_reason": "Similar to UpVotes, this could contribute to total vote counts. The query mentions 'votes' generally, which could include both upvotes and downvotes.",
+          "observations": "Integer column representing number of downvotes per user. Exploration would show if this contains meaningful vote data."
+        }
+      ],
+      "table_summary": "The users table contains user information including their creation dates and potentially vote counts (UpVotes, DownVotes). For the query 'Indicate the creation date of the maximum number of votes', this table is relevant because: 1) It contains CreationDate which is needed to answer the query, 2) It contains Id which can join to a votes table to count votes, and 3) It may contain vote counts directly in UpVotes/DownVotes columns. The table likely serves as either a direct source of vote data or as a bridge to join with a votes table to count votes per user creation date.",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for counting distinct votes. The query requires counting votes, and Id uniquely identifies each vote record.",
+          "observations": "Based on schema, Id is the vote id and should be unique for each vote. Essential for COUNT(Id) aggregation."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "Directly contains the date information needed to answer 'creation date of the maximum number of votes'. Required for GROUP BY and finding the date with maximum vote count.",
+          "observations": "DATE type column that stores when each vote was created. The hint confirms this is the target column for grouping."
+        },
+        {
+          "column_name": "VoteTypeId",
+          "relevance_reason": "Could potentially filter votes by type if the query implicitly refers to specific vote types. Keep for safety as it's a vote attribute.",
+          "observations": "Integer column representing vote type id. Might contain different vote categories that could affect counting."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "Could be relevant if the query needs to consider unique voters rather than votes, or if filtering by user is required.",
+          "observations": "Integer column representing voter id. Might be needed if query interpretation changes to 'date with most unique voters'."
+        },
+        {
+          "column_name": "PostId",
+          "relevance_reason": "Foreign key that could link to posts table if additional filtering by post attributes is needed.",
+          "observations": "Integer column representing the post being voted on. Could be relevant if votes need filtering by post characteristics."
+        },
+        {
+          "column_name": "BountyAmount",
+          "relevance_reason": "Could be relevant if bounty votes are treated differently or need filtering.",
+          "observations": "Integer column representing bounty amount. Might indicate special vote types that could affect counting logic."
+        }
+      ],
+      "table_summary": "The 'votes' table is the core table containing all vote records. It directly provides both the vote identifiers (Id) for counting and the date information (CreationDate) needed to find the date with maximum vote count. The table's grain is one row per vote, making it suitable for COUNT(Id) aggregation grouped by CreationDate. All columns are potentially relevant as they describe vote attributes that might affect the counting logic or require filtering.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key for counting distinct tags"
+          },
+          {
+            "column_name": "Count",
+            "relevance_reason": "Aggregation - Could represent number of votes if 'votes' is interpreted as tag usage count"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "codebase_community.badges",
+        "column": "All columns",
+        "reject_reason": "Originally marked relevant, but rejected because the table does not exist in the database (verification queries returned 'no such table' error)"
+      },
+      {
+        "table": "codebase_community.comments",
+        "column": "All columns",
+        "reject_reason": "Originally marked relevant, but rejected because the table does not exist in the database (verification queries returned 'no such table' error)"
+      },
+      {
+        "table": "codebase_community.postHistory",
+        "column": "All columns",
+        "reject_reason": "Originally marked relevant, but rejected because the table does not exist in the database (verification queries returned 'no such table' error)"
+      },
+      {
+        "table": "codebase_community.postLinks",
+        "column": "All columns",
+        "reject_reason": "Originally marked relevant, but rejected because the table does not exist in the database (verification queries returned 'no such table' error)"
+      },
+      {
+        "table": "codebase_community.posts",
+        "column": "All columns",
+        "reject_reason": "Originally marked relevant, but rejected because the table does not exist in the database (verification queries returned 'no such table' error)"
+      },
+      {
+        "table": "codebase_community.users",
+        "column": "All columns",
+        "reject_reason": "Originally marked relevant, but rejected because the table does not exist in the database (verification queries returned 'no such table' error)"
+      },
+      {
+        "table": "codebase_community.votes",
+        "column": "All columns",
+        "reject_reason": "Originally marked relevant, but rejected because the table does not exist in the database (verification queries returned 'no such table' error)"
+      }
+    ],
+    "exploration_queries": [
+      "SELECT COUNT(*) as row_count, COUNT(DISTINCT Id) as distinct_tags FROM codebase_community.tags",
+      "SELECT Id, TagName, Count FROM codebase_community.tags ORDER BY Count DESC LIMIT 10",
+      "SELECT MAX(Count) as max_count FROM codebase_community.tags"
+    ],
+    "status": "EXPLORING"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key for counting distinct votes"
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Grouping & Sorting - Required for grouping votes by date to find date with maximum count; also Direct Result as output column"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because badges table is not directly related to vote counting. The badges.Id is not needed for identifying or counting votes."
+      },
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not directly related to vote counting. The comments.Id is not needed for identifying or counting votes."
+      },
+      {
+        "table": "postHistory",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because postHistory table is not directly related to vote counting. The postHistory.Id is not needed for identifying or counting votes."
+      },
+      {
+        "table": "postLinks",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because postLinks table is not directly related to vote counting. The postLinks.Id is not needed for identifying or counting votes."
+      },
+      {
+        "table": "tags",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because tags table is not directly related to vote counting. The tags.Id is not needed for identifying or counting votes."
+      },
+      {
+        "table": "tags",
+        "column": "Count",
+        "reject_reason": "Originally marked relevant, but rejected because tags.Count refers to tag usage count, not vote count. Not relevant for counting votes."
+      },
+      {
+        "table": "votes",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because exploration queries show no filtering by post attributes is needed for the core query. The query can be answered using only votes.Id and votes.CreationDate."
+      },
+      {
+        "table": "votes",
+        "column": "VoteTypeId",
+        "reject_reason": "Originally marked relevant, but rejected because exploration queries show no filtering by vote type is needed for the core query. The query can be answered using only votes.Id and votes.CreationDate."
+      },
+      {
+        "table": "votes",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because exploration queries show no filtering by user attributes is needed for the core query. The query can be answered using only votes.Id and votes.CreationDate."
+      },
+      {
+        "table": "votes",
+        "column": "BountyAmount",
+        "reject_reason": "Originally marked relevant, but rejected because exploration queries show no filtering by bounty amount is needed for the core query. The query can be answered using only votes.Id and votes.CreationDate."
+      },
+      {
+        "table": "posts",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because exploration queries show no joining with posts table is needed for the core query. The query can be answered using only votes table."
+      },
+      {
+        "table": "posts",
+        "column": "PostTypeId",
+        "reject_reason": "Originally marked relevant, but rejected because exploration queries show no filtering by post type is needed for the core query. The query can be answered using only votes table."
+      },
+      {
+        "table": "posts",
+        "column": "CreaionDate",
+        "reject_reason": "Originally marked relevant, but rejected because exploration queries show no filtering by post creation date is needed for the core query. The query can be answered using only votes table."
+      },
+      {
+        "table": "users",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because exploration queries show no joining with users table is needed for the core query. The query can be answered using only votes table."
+      },
+      {
+        "table": "users",
+        "column": "Reputation",
+        "reject_reason": "Originally marked relevant, but rejected because exploration queries show no filtering by user reputation is needed for the core query. The query can be answered using only votes table."
+      },
+      {
+        "table": "users",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but rejected because exploration queries show no filtering by user creation date is needed for the core query. The query can be answered using only votes table."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key for counting distinct votes (required for COUNT aggregation)"
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Grouping & Sorting - Required for GROUP BY to find votes per date; also Direct Result - The query explicitly asks for creation date"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreationDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because badges table is not directly related to votes. The query is specifically about vote creation dates, and badges don't contain vote information or necessary linking keys."
+      },
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because comments table doesn't contain vote data and has no direct relationship with votes table. Comments have their own CreationDate but that's for comments, not votes."
+      },
+      {
+        "table": "comments",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but rejected because this is comment creation date, not vote creation date. The query specifically asks for vote creation dates."
+      },
+      {
+        "table": "postHistory",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because postHistory table tracks post edits, not votes. No direct relationship with votes table."
+      },
+      {
+        "table": "postHistory",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but rejected because this is post history creation date, not vote creation date."
+      },
+      {
+        "table": "postLinks",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because postLinks table tracks relationships between posts, not votes. No direct relationship with votes table."
+      },
+      {
+        "table": "postLinks",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but rejected because this is post link creation date, not vote creation date."
+      },
+      {
+        "table": "tags",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because tags table doesn't contain vote data. Tags are related to posts, not directly to votes."
+      },
+      {
+        "table": "tags",
+        "column": "Count",
+        "reject_reason": "Originally marked relevant, but rejected because this is tag usage count, not related to vote counting. The query is about counting votes, not tags."
+      },
+      {
+        "table": "votes",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because the query only requires counting votes by creation date, no filtering by post attributes is needed. The exploration queries show the answer can be obtained without joining to posts."
+      },
+      {
+        "table": "votes",
+        "column": "VoteTypeId",
+        "reject_reason": "Originally marked relevant, but rejected because the query doesn't specify any vote type filtering. All votes should be counted regardless of type."
+      },
+      {
+        "table": "votes",
+        "column": "UserId",
+        "reject_reason": "Originally marked relevant, but rejected because the query doesn't require filtering by user attributes. All votes should be counted regardless of user."
+      },
+      {
+        "table": "votes",
+        "column": "BountyAmount",
+        "reject_reason": "Originally marked relevant, but rejected because the query doesn't specify any bounty-related filtering. All votes should be counted regardless of bounty amount."
+      },
+      {
+        "table": "posts",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because no join to posts is needed for the core query. The exploration shows the answer can be obtained from votes table alone."
+      },
+      {
+        "table": "posts",
+        "column": "PostTypeId",
+        "reject_reason": "Originally marked relevant, but rejected because no filtering by post type is required. The query asks for all votes regardless of post type."
+      },
+      {
+        "table": "posts",
+        "column": "CreaionDate",
+        "reject_reason": "Originally marked relevant, but rejected because no filtering by post creation date is required. The query focuses on vote creation dates."
+      },
+      {
+        "table": "users",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because no join to users is needed for the core query. The exploration shows the answer can be obtained from votes table alone."
+      },
+      {
+        "table": "users",
+        "column": "Reputation",
+        "reject_reason": "Originally marked relevant, but rejected because no filtering by user reputation is required. The query asks for all votes regardless of user attributes."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1.  Identify the entity (table) containing vote records and their creation timestamps.\n2.  Group the vote records by their creation date (extracting the date part from the timestamp if necessary).\n3.  Count the number of votes for each creation date.\n4.  Determine the maximum vote count from the grouped results.\n5.  Select the creation date(s) associated with that maximum count."
+}

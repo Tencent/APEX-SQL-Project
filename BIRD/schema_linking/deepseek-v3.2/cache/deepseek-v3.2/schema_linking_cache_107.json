@@ -1,0 +1,643 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1.  Identify the entity representing bank branches and calculate the average salary for each branch.\n2.  Determine which single branch has the highest calculated average salary.\n3.  Identify the entity representing client accounts and filter to include only those accounts opened in the branch identified in step 2.\n4.  From the filtered accounts, find the account(s) with the earliest (minimum) account opening date.\n5.  Link the account(s) from step 4 to the entity representing client details to retrieve the gender of the associated client(s).",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking database with core entities: clients, accounts, bank branches (districts), and various financial products/activities (cards, loans, orders, transactions). The database tracks client demographics, account openings at specific branches, and financial operations. Key relationships: clients are linked to accounts via dispositions (disp table), accounts are associated with branches via district_id, and branches have demographic/economic statistics.",
+    "query_specific_content_analysis": "The query requires finding the gender of the oldest client who opened an account in the branch with the highest average salary. Step-by-step mapping:\n1. **Identify highest average salary branch**: Use the 'district' table, specifically column 'A11' (average salary). Need to calculate average salary per branch (district_id).\n2. **Filter accounts by that branch**: Use 'account' table with 'district_id' column to find accounts opened in the identified branch.\n3. **Find oldest client among those accounts**: Need client age via 'birth_date' in 'client' table. Older client = earlier (minimum) birth_date.\n4. **Retrieve gender**: Use 'gender' column in 'client' table.\n5. **Linking logic**: Accounts link to clients via the 'disp' table (bridge). The 'disp' table connects 'account_id' to 'client_id'. The 'account' table's 'district_id' links to the 'district' table's 'district_id'.\n\n**Key columns identified**:\n- For branch/salary: district.district_id, district.A11\n- For account filtering: account.district_id, account.account_id, account.date (account opening date)\n- For client age/gender: client.client_id, client.birth_date, client.gender\n- For linking: disp.account_id, disp.client_id, disp.type (might filter for account owners)\n- Additional relevant IDs: All ID columns (account_id, client_id, district_id, disp_id) are kept for entity identification and joins.\n- Note: The 'client' table also has a 'district_id' column (client's residential branch), but the query specifically asks about account opening branch, so we use account.district_id.",
+    "table_functions": {
+      "financial.district": "Acts as both a filtering table (contains 'A11' for average salary to identify the highest average salary branch) and a target table (provides district_id for joining).",
+      "financial.account": "Acts as a filtering table (contains 'district_id' to filter accounts by branch, and 'date' for account opening date if needed for tie-breaking) and a bridge table (links districts to dispositions via district_id and account_id).",
+      "financial.disp": "Acts as a critical bridge table connecting accounts (account_id) to clients (client_id). Also contains 'type' column which may be relevant if we need to distinguish account owners from users.",
+      "financial.client": "Acts as the target table (contains the answer column 'gender' and 'birth_date' for determining oldest client). Also contains client_id for joining.",
+      "financial.card": "Not relevant to this query (topic is accounts/clients, not credit cards).",
+      "financial.loan": "Not relevant to this query (topic is accounts/clients, not loans).",
+      "financial.order": "Not relevant to this query (topic is accounts/clients, not payment orders).",
+      "financial.trans": "Not relevant to this query (topic is accounts/clients, not transactions)."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Primary key for identifying unique accounts. Needed to link accounts to clients through disposition table.",
+          "observations": "Unique identifier for each account (based on schema description)"
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Foreign key linking accounts to districts/branches. Critical for identifying 'highest average salary branch' (A11 refers to average salary in hint).",
+          "observations": "Connects accounts to branch locations for salary analysis"
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Account opening date. Needed to determine 'oldest client' by finding earliest account opening date (tie-breaking for age).",
+          "observations": "Date format YYMMDD, represents account creation date"
+        }
+      ],
+      "table_summary": "This table serves as a critical bridge and filtering table. It connects clients (through disposition) to branches (through district_id) and provides account opening dates needed to identify the 'oldest client' based on account creation. The district_id is essential for finding the 'highest average salary branch' (A11), and the date column helps determine client seniority.",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'card' table contains information about credit cards (junior/classic/gold types), their issue dates, and links to dispositions via disp_id. It does not contain any client information (gender, birthdate), account information, or branch/salary data. The table is focused on credit card products rather than the core entities needed to answer the query about client demographics and branch salary statistics.",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "gender",
+          "relevance_reason": "This is the direct answer column - the query asks for 'What is the gender of the oldest client'",
+          "observations": "Contains values 'F' and 'M' based on column description"
+        },
+        {
+          "column_name": "birth_date",
+          "relevance_reason": "Required to determine the oldest client - earlier birthdate indicates older age (per hint)",
+          "observations": "DATE format, contains birth dates like '1955-08-15', '1942-07-16', '1980-08-04'"
+        },
+        {
+          "column_name": "client_id",
+          "relevance_reason": "Primary key for identifying unique clients and potentially joining with account tables",
+          "observations": "Unique identifier for each client in the financial table"
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Critical foreign key for linking to branch/district tables to identify 'highest average salary branch' (hint mentions A11 refers to average salary)",
+          "observations": "Integer representing location of branch, needed to connect clients to branches for salary analysis"
+        }
+      ],
+      "table_summary": "The 'client' table contains core client demographic information including gender, birth date, and a district_id that links clients to branches. It provides both the answer column (gender) and the filtering criteria (birth_date for oldest client, district_id for branch connection) needed to answer the query. This table serves as the central entity table that must be joined with branch/account tables to identify the highest average salary branch and then find the oldest client within that branch.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "Provides the foreign key to link to the client table where gender and birthdate (for age calculation) are stored. This is essential to identify the 'oldest client'.",
+          "observations": "From schema: client_id is an integer column representing the id number of client. This is a critical join key to access client demographic information."
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Provides the foreign key to link to the account table where branch information is stored. This is needed to connect accounts to branches and ultimately to branch salary data (A11 = average salary).",
+          "observations": "From schema: account_id is an integer column representing the id number of account. This is a critical join key to access account and branch information."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "May be needed to filter for account owners (type = 'OWNER') if we need to ensure we're looking at the primary account holder rather than secondary users. The query mentions 'client who opened his/her account', suggesting we need the account owner.",
+          "observations": "From schema: Contains values 'OWNER', 'USER', and 'DISPONENT'. The 'OWNER' type specifically identifies account owners."
+        }
+      ],
+      "table_summary": "The 'disp' table is a critical bridge table that connects clients to their accounts. It contains the essential foreign keys (client_id, account_id) needed to join the client table (for gender and age/birthdate) with the account table (for branch information). The 'type' column may help identify account owners, which aligns with the query's reference to 'client who opened his/her account'. Without this table, we cannot link client demographic information to account/branch information to answer the question about the oldest client in the highest average salary branch.",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Primary key for joining to other tables (likely account or client tables) to identify which clients/accounts belong to which district/branch. This is essential for connecting the 'highest average salary branch' to specific clients.",
+          "observations": "From schema: INTEGER column representing location of branch. Exploration would confirm uniqueness and data quality."
+        },
+        {
+          "column_name": "A11",
+          "relevance_reason": "Contains 'average salary' data needed to identify the 'highest average salary branch' as specified in the user question. This is the critical filtering column.",
+          "observations": "From schema: INTEGER column representing average salary of employees in the district. Exploration would show range, max value, and data quality."
+        },
+        {
+          "column_name": "A2",
+          "relevance_reason": "District name provides human-readable identification of branches/districts, useful for verification and context.",
+          "observations": "From schema: TEXT column with district names like 'Ceska Lipa', 'Louny', 'Znojmo'."
+        },
+        {
+          "column_name": "A3",
+          "relevance_reason": "Region information provides geographic context and could be relevant if the query requires regional filtering or grouping.",
+          "observations": "From schema: TEXT column with region names like 'west Bohemia', 'east Bohemia', etc."
+        }
+      ],
+      "table_summary": "The 'district' table contains demographic and economic data for bank districts/branches, including average salary (A11) and district identifiers. It serves as both a filtering table (to find the highest average salary branch via A11) and a bridge table (via district_id to link to client/account data). While it doesn't contain client gender or account opening dates directly, it provides the essential location context needed to answer which branch has the highest average salary, which is the first step in the logical chain to answer the user question.",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is a critical foreign key that can link the loan table to account/client tables. The user question asks about 'client who opened his/her account' - this ID can connect loan data to account information, which may then connect to client demographics including gender and birthdate.",
+          "observations": "From schema: 'account_id' represents the id number identifying the account. This column exists and likely has non-NULL values (though exploration wasn't executed, the schema confirms it's a key column)."
+        }
+      ],
+      "table_summary": "The 'loan' table contains loan transaction data including loan amounts, durations, payments, and statuses. While the table's primary topic is loans (not directly about client demographics or branch salaries), it contains the 'account_id' foreign key which serves as a critical bridge to connect loan data with account/client information. This connection could potentially help identify clients who have loans, which might be relevant for finding the 'oldest client' who opened an account in a specific branch.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'order' table contains financial transaction records for payments and transfers between accounts. It tracks order details including sender account (account_id), recipient bank and account (bank_to, account_to), payment amount (amount), and payment purpose (k_symbol). This table is focused on payment processing and financial transactions, not client demographics or account opening information.",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'trans' table is a financial transaction table containing records of individual banking transactions. It includes transaction details like date, type, operation, amount, balance, and transaction characterization. While it contains 'account_id' and 'account' columns that could potentially link to account/client information, it does NOT contain any of the core data needed to answer the query: client gender, client birthdate/age information, branch average salary data, or account opening dates. The table is purely transactional in nature and lacks the demographic and branch salary information required to determine 'the gender of the oldest client who opened his/her account in the highest average salary branch'.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Primary key for joining to account table; needed to identify which branch each account belongs to"
+          },
+          {
+            "column_name": "A11",
+            "relevance_reason": "Filtering - contains average salary data to identify the highest average salary branch (per hint)"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Primary key for identifying accounts; needed to join with disp table"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking - foreign key to district table; identifies which branch the account belongs to"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering/Sorting - account opening date; could be used for tie-breaking if multiple clients have same birth_date"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Primary key for identifying dispositions"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - foreign key to client table; connects accounts to clients"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - foreign key to account table; connects clients to accounts"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - needed to filter for 'OWNER' type to identify primary account holders (query mentions 'client who opened his/her account')"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Primary key for identifying clients; needed for joining with disp table"
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Direct result - the query explicitly asks for gender"
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Filtering/Sorting - needed to determine oldest client (earlier birthdate = older age per hint)"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking - foreign key to district table; kept as alternative path for safety"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A11",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because the loan table is not needed to answer the query. The query is about clients who opened accounts, not about loans. The account_id in loan table provides an alternative path to connect to accounts, but it's unnecessary since we already have direct links through disp and account tables. Keeping it would add complexity without adding value."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Primary key for identification and joining with account table"
+          },
+          {
+            "column_name": "A11",
+            "relevance_reason": "Aggregation - average salary needed to identify highest average salary branch"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Primary key for identification and joining with disp table"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Foreign key linking to district table - needed to filter accounts by branch"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering - account opening date (could be needed for tie-breaking or additional filtering)"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Primary key for identification"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key linking to account table"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Foreign key linking to client table"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - needed to filter for account owners only (type='OWNER') based on evidence showing 2 types"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Primary key for identification and joining with disp table"
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Sorting/Filtering - needed to find oldest client (minimum birth_date)"
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Direct result - explicitly requested in output"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A11",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "card",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant, but card table is not relevant to the query topic (accounts/clients, not credit cards)"
+      },
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but card table is not relevant to the query topic"
+      },
+      {
+        "table": "client",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but query specifically asks about account opening branch, not client's residential branch. We use account.district_id instead."
+      },
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but loan table is not relevant to the query topic (accounts/clients, not loans)"
+      },
+      {
+        "table": "loan",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but loan table is not relevant to the query topic"
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but order table is not relevant to the query topic (accounts/clients, not payment orders)"
+      },
+      {
+        "table": "trans",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but trans table is not relevant to the query topic (accounts/clients, not transactions)"
+      },
+      {
+        "table": "trans",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but trans table is not relevant to the query topic"
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but trans table is not relevant to the query topic"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1.  Identify the entity representing bank branches and calculate the average salary for each branch.\n2.  Determine which single branch has the highest calculated average salary.\n3.  Identify the entity representing client accounts and filter to include only those accounts opened in the branch identified in step 2.\n4.  From the filtered accounts, find the account(s) with the earliest (minimum) account opening date.\n5.  Link the account(s) from step 4 to the entity representing client details to retrieve the gender of the associated client(s)."
+}

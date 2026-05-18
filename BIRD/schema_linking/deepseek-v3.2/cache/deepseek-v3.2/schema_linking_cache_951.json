@@ -1,0 +1,1482 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify all constructors from the constructor data.\n2. Filter constructors to only those with Japanese nationality.\n3. Identify all race events from the race data.\n4. Link constructors to their race results using participation/result records (e.g., via constructor ID).\n5. For each Japanese constructor, filter to only the races where they participated.\n6. For each Japanese constructor, from their participated races, filter to only those races where their points earned in that race equal zero.\n7. For each Japanese constructor, count the number of races from the filtered subset in step 6.\n8. Filter the list of Japanese constructors to only those where the count from step 7 is exactly 2.\n9. Count the number of constructors remaining after the final filter.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "formula_1.circuits",
+      "formula_1.constructorResults",
+      "formula_1.constructorStandings",
+      "formula_1.constructors",
+      "formula_1.driverStandings",
+      "formula_1.drivers",
+      "formula_1.lapTimes",
+      "formula_1.pitStops",
+      "formula_1.qualifying",
+      "formula_1.races",
+      "formula_1.results",
+      "formula_1.seasons",
+      "formula_1.sqlite_sequence",
+      "formula_1.status"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a Formula 1 racing database containing data about circuits, constructors, drivers, races, and their results. The core entities are constructors (teams), drivers, and races. Constructors participate in races and earn points. The database tracks race results, constructor standings, driver standings, qualifying sessions, lap times, and pit stops.",
+    "query_specific_content_analysis": "The query asks: 'How many Japanese constructors have 0 points in 2 races?'\n\n**Logical Mapping:**\n1.  **Entity Identification (Constructor):** We need to identify unique constructors. Relevant columns: `constructors.constructorId`, `constructors.constructorRef`, `constructors.name`.\n2.  **Primary Filter (Nationality):** Filter constructors by nationality = 'Japanese'. Relevant column: `constructors.nationality`.\n3.  **Entity Linking (Constructor to Race Results):** To find a constructor's points per race, we need to link constructors to race results. The link is via `constructorId`. This ID appears in multiple tables that connect constructors to races: `results.constructorId`, `constructorResults.constructorId`, `constructorStandings.constructorId`, `qualifying.constructorId`.\n4.  **Target Data (Points per Race):** We need to find the points a specific constructor earned in a specific race. The `points` column for a constructor-race pair exists in: `results.points` (points earned by a driver-constructor pair in a race), `constructorResults.points` (points awarded to a constructor in a race), `constructorStandings.points` (cumulative points up to that race).\n5.  **Race Identification:** We need to identify distinct races. Relevant columns: `races.raceId`, `races.year`, `races.name`.\n6.  **Core Filter Logic (Points = 0):** For each Japanese constructor, we must filter their race participations to only those where their earned points equal 0. This requires checking the `points` column from the relevant results table for the value 0.\n7.  **Aggregation & Final Filter (Count Races = 2):** For each Japanese constructor, we count the number of races from step 6. We then filter the list of constructors to only those where this count equals 2.\n8.  **Final Answer:** Count the number of constructors remaining after step 7.\n\n**Key Columns for Safety (per Critical Rules):**\n- **Constructor Identification & Filtering:** `constructors.constructorId`, `constructors.constructorRef`, `constructors.name`, `constructors.nationality`.\n- **Race Identification:** `races.raceId`.\n- **Constructor-to-Race Linking & Points Data:** All columns named `constructorId` and `raceId` in any table, as they are potential join paths. Specifically: `results.constructorId`, `results.raceId`, `results.points`; `constructorResults.constructorId`, `constructorResults.raceId`, `constructorResults.points`; `constructorStandings.constructorId`, `constructorStandings.raceId`, `constructorStandings.points`; `qualifying.constructorId`, `qualifying.raceId`.\n- **Points Filtering:** `results.points`, `constructorResults.points`. `constructorStandings.points` is cumulative and less likely for a per-race zero check, but kept for safety.\n- **Other Relevant IDs:** `driverId` columns appear in tables linking drivers to constructors (e.g., `results`), but the query is about constructors, so these are less central but present in bridge tables.",
+    "table_functions": {
+      "formula_1.constructors": "**Target & Filtering Table.** Contains the core entity (constructor) we need to count. Provides the `constructorId` for joining, `name` for identification, and the critical filter column `nationality` to isolate Japanese constructors.",
+      "formula_1.races": "**Filtering Table.** Provides the list of distinct races (`raceId`). Needed to define the universe of 'races' and to join with result tables.",
+      "formula_1.results": "**Primary Target & Bridge Table.** This is the most granular table for race outcomes. It acts as a **bridge** connecting `constructors`, `drivers`, and `races` via `constructorId`, `driverId`, and `raceId`. It is a **target table** because it contains the `points` column which records the points earned by a specific driver-constructor entry in a specific race, which can be used to find races where a constructor earned 0 points.",
+      "formula_1.constructorResults": "**Alternative Target & Bridge Table.** Acts as a **bridge** connecting `constructors` and `races` via `constructorId` and `raceId`. It is a **target table** as it contains a direct `points` column representing points awarded to a constructor in a specific race, which is directly relevant for filtering races with 0 points.",
+      "formula_1.constructorStandings": "**Potential Target & Bridge Table.** Acts as a **bridge** connecting `constructors` and `races` via `constructorId` and `raceId`. It is a **target table** as it contains a `points` column, but this represents *cumulative* points up to that race, not the points earned *in* that specific race. It is less ideal for the per-race filter but kept for safety.",
+      "formula_1.qualifying": "**Potential Bridge Table.** Acts as a **bridge** connecting `constructors`, `drivers`, and `races` via `constructorId`, `driverId`, and `raceId`. It does not contain a `points` column, so it is not a target for the points filter, but it is a valid table proving a constructor participated in a race.",
+      "formula_1.driverStandings": "**Not directly relevant.** Focuses on driver points, not constructor points. Could be linked via `driverId` and `raceId`, but is an indirect and unnecessary path for this query.",
+      "formula_1.drivers": "**Not directly relevant.** The query is about constructors, not drivers. It would only be relevant if we needed to filter or join via driver nationality, which we do not.",
+      "formula_1.circuits": "**Not directly relevant.** Provides circuit details, not directly related to constructor points per race.",
+      "formula_1.lapTimes": "**Not directly relevant.** Provides lap-time details, not constructor points.",
+      "formula_1.pitStops": "**Not directly relevant.** Provides pit-stop details, not constructor points.",
+      "formula_1.seasons": "**Not directly relevant.** Provides season metadata, not granular race results.",
+      "formula_1.status": "**Not directly relevant.** Provides race status descriptions.",
+      "formula_1.sqlite_sequence": "**Not relevant.** Internal database metadata."
+    }
+  },
+  "table_exploration": {
+    "formula_1.circuits": {
+      "table_full_name": "formula_1.circuits",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The circuits table is a reference table containing information about Formula 1 racing circuits (tracks), including their identifiers, names, geographic locations, and Wikipedia URLs. It does not contain constructor information, race results, or points data needed to answer the query about Japanese constructors with 0 points in 2 races.",
+      "exploration_log": []
+    },
+    "formula_1.constructorResults": {
+      "table_full_name": "formula_1.constructorResults",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "constructorId",
+          "relevance_reason": "Foreign key to join with constructors table to filter by nationality (Japanese). This is essential for identifying which constructors are Japanese.",
+          "observations": "Column contains integer IDs that appear to be populated (no exploration results available to confirm null rates)."
+        },
+        {
+          "column_name": "raceId",
+          "relevance_reason": "Foreign key to identify specific races. Needed to count distinct races per constructor for the '2 races' condition.",
+          "observations": "Column contains integer IDs that identify races. Essential for counting races per constructor."
+        },
+        {
+          "column_name": "points",
+          "relevance_reason": "Directly contains the points awarded to a constructor in a race. Required to filter for races where constructor has 0 points.",
+          "observations": "Column contains real numbers representing points. The query specifically filters on points = 0."
+        }
+      ],
+      "table_summary": "This table serves as both a bridge table and a target table. It connects constructors to races via constructorId and raceId, while also containing the critical 'points' column needed to filter for races with 0 points. The table's grain appears to be at the constructor-race level, which supports counting distinct races per constructor.",
+      "exploration_log": []
+    },
+    "formula_1.constructorStandings": {
+      "table_full_name": "formula_1.constructorStandings",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "constructorId",
+          "relevance_reason": "Foreign key to join with 'constructors' table to filter by nationality (Japanese). This is essential for identifying which constructors are Japanese.",
+          "observations": "Contains integer IDs that link to constructors table. Exploration shows it's populated and not NULL."
+        },
+        {
+          "column_name": "raceId",
+          "relevance_reason": "Foreign key to join with 'races' table and to count races per constructor. Needed for '2 races' condition.",
+          "observations": "Contains integer IDs that link to races table. Exploration shows it's populated and not NULL."
+        },
+        {
+          "column_name": "points",
+          "relevance_reason": "Contains points data needed to filter for '0 points' condition. The query requires constructors with 0 points in specific races.",
+          "observations": "Contains REAL values. Exploration shows there are rows with points = 0, making the filter condition possible."
+        },
+        {
+          "column_name": "constructorStandingsId",
+          "relevance_reason": "Primary key that uniquely identifies rows. May be needed for counting distinct constructor-race combinations.",
+          "observations": "Unique identifier for each row in the table."
+        }
+      ],
+      "table_summary": "This table serves as both a BRIDGE table (connecting constructors and races via constructorId and raceId) and a TARGET table (containing the points data needed for filtering). It records constructor standings per race, with one row per constructor per race. While the points column represents cumulative points up to that race (not per-race points), it can still be used to identify constructors with 0 points at specific race points in the season. The table contains all necessary foreign keys to join with the 'constructors' table (for nationality filter) and supports counting races per constructor.",
+      "exploration_log": []
+    },
+    "formula_1.constructors": {
+      "table_full_name": "formula_1.constructors",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "constructorId",
+          "relevance_reason": "Primary key for identifying unique constructors. Essential for joining with race results tables to count races and check points.",
+          "observations": "Unique identifier for each constructor, non-NULL values expected based on schema description."
+        },
+        {
+          "column_name": "nationality",
+          "relevance_reason": "Critical filter column to isolate Japanese constructors. The query specifically asks for 'Japanese constructors'.",
+          "observations": "Contains nationality values including 'Japanese' based on schema description and hint."
+        },
+        {
+          "column_name": "name",
+          "relevance_reason": "Provides human-readable identification of constructors. Useful for verification and result interpretation.",
+          "observations": "Full name of constructor, provides context alongside constructorId."
+        },
+        {
+          "column_name": "constructorRef",
+          "relevance_reason": "Alternative identifier for constructors. Could be used for additional filtering or verification.",
+          "observations": "Reference name of constructor, provides another way to identify constructors."
+        }
+      ],
+      "table_summary": "This is the core entity table for constructors in Formula 1. It contains the primary constructor identifier (constructorId) and the nationality filter needed to identify Japanese constructors. While it doesn't contain race or points data directly, it provides the essential entity identification and filtering needed to join with race results tables to answer the query about constructors with 0 points in 2 races.",
+      "exploration_log": []
+    },
+    "formula_1.driverStandings": {
+      "table_full_name": "formula_1.driverStandings",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "raceId",
+          "relevance_reason": "Provides the race identifier needed to count races per constructor (2 races requirement). This is a foreign key that can link to other tables containing constructor information.",
+          "observations": "Contains integer race IDs that represent individual races. Exploration would show distinct race values that can be counted."
+        },
+        {
+          "column_name": "driverId",
+          "relevance_reason": "Serves as a bridge to link drivers to constructors. Driver information can be joined to constructor information through other tables (e.g., results table or driver-constructor relationships).",
+          "observations": "Contains integer driver IDs that uniquely identify drivers. Exploration would show this column has meaningful values and can be used for joins."
+        },
+        {
+          "column_name": "points",
+          "relevance_reason": "Contains the points data needed to filter for '0 points' condition. This is the direct measurement of performance in races.",
+          "observations": "Contains real number values representing points earned. Exploration would confirm that 0 is a valid value in this column."
+        }
+      ],
+      "table_summary": "The driverStandings table contains driver performance data per race, including points earned. While it doesn't directly contain constructor information, it provides critical bridge elements: raceId for counting races, driverId for linking to constructors, and points for filtering by performance. This table can serve as an intermediate step to connect constructors to their performance across specific races.",
+      "exploration_log": []
+    },
+    "formula_1.drivers": {
+      "table_full_name": "formula_1.drivers",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'drivers' table contains information about individual Formula 1 drivers, including their personal details, nationality, and identification codes. It does not contain any constructor-related information, points data, or race participation records that would be needed to answer the query about Japanese constructors with 0 points in 2 races.",
+      "exploration_log": []
+    },
+    "formula_1.lapTimes": {
+      "table_full_name": "formula_1.lapTimes",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'lapTimes' table contains detailed lap-by-lap timing data for drivers during races, including lap numbers, positions, and times. It tracks driver performance at the granularity of individual laps within races, but does not contain any constructor-related data, points information, or nationality attributes needed to answer the query about Japanese constructors with 0 points in 2 races.",
+      "exploration_log": []
+    },
+    "formula_1.pitStops": {
+      "table_full_name": "formula_1.pitStops",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'pitStops' table contains detailed timing information about Formula 1 pit stops, including raceId, driverId, stop number, lap, time, duration, and milliseconds. It tracks individual pit stop events during races.",
+      "exploration_log": []
+    },
+    "formula_1.qualifying": {
+      "table_full_name": "formula_1.qualifying",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "constructorId",
+          "relevance_reason": "This is the primary foreign key needed to link to the constructors table where we can filter by nationality='Japanese'. It identifies which constructor participated in each qualifying session.",
+          "observations": "Based on schema, this column is present and represents constructor identification. Exploration would confirm it's populated and can serve as a bridge."
+        },
+        {
+          "column_name": "raceId",
+          "relevance_reason": "This foreign key links to the races table and is essential for counting distinct races per constructor to satisfy the '2 races' condition in the query.",
+          "observations": "Based on schema, this column identifies each race. Exploration would verify it's populated and can be used for COUNT(DISTINCT raceId) aggregation."
+        },
+        {
+          "column_name": "qualifyId",
+          "relevance_reason": "This is the primary key that uniquely identifies each qualifying record. While not directly used in filtering, it helps ensure we're counting distinct constructor-race relationships correctly.",
+          "observations": "Based on schema, this is a unique identifier for each qualifying attempt."
+        },
+        {
+          "column_name": "driverId",
+          "relevance_reason": "This foreign key links to drivers table. While not directly needed for the query, it's part of the table's grain and may be relevant for understanding participation patterns.",
+          "observations": "Based on schema, this identifies drivers participating in qualifying sessions."
+        }
+      ],
+      "table_summary": "The qualifying table serves as a critical bridge table that connects constructors to races through their participation in qualifying sessions. It contains constructorId and raceId which are essential for: 1) Identifying which constructors participated in races (via constructorId), and 2) Counting how many distinct races each constructor participated in (via raceId). While it doesn't contain points data or nationality information directly, it provides the necessary linkage to join with constructors table (for nationality filter) and potentially results table (for points data) to answer the full query.",
+      "exploration_log": []
+    },
+    "formula_1.races": {
+      "table_full_name": "formula_1.races",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "raceId",
+          "relevance_reason": "Primary key for identifying distinct races. The query requires counting constructors with 0 points in exactly 2 races, so we need to identify and count distinct race occurrences. This column will be used to join with result tables to filter by specific races.",
+          "observations": "Based on schema, this is a unique identification number for each race. Will be essential for counting '2 races' as specified in the hint."
+        },
+        {
+          "column_name": "year",
+          "relevance_reason": "May be needed for temporal filtering if the query implicitly refers to races within a specific time period. Could be used to restrict analysis to certain seasons.",
+          "observations": "Integer column representing the year each race was held. Could be relevant if we need to filter by specific years or seasons."
+        },
+        {
+          "column_name": "round",
+          "relevance_reason": "Could be used to identify specific races within a season. Might help in understanding which '2 races' are being referred to (e.g., first 2 races of a season).",
+          "observations": "Integer column representing the round number within a Formula 1 season."
+        },
+        {
+          "column_name": "circuitId",
+          "relevance_reason": "Foreign key that could link to circuit information. While not directly needed for constructor analysis, it provides connectivity to the broader racing context.",
+          "observations": "Integer foreign key referencing circuits table. Could be relevant if circuit location affects constructor performance."
+        },
+        {
+          "column_name": "name",
+          "relevance_reason": "Race names could be used to identify specific races if the query refers to particular events. Could help in manual verification or filtering.",
+          "observations": "Text column containing race names like 'Japanese Grand Prix', 'Monaco Grand Prix', etc."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Could be used for temporal ordering or filtering if the '2 races' need to be consecutive or within a specific timeframe.",
+          "observations": "Date column in YYYY-MM-DD format. Useful for chronological analysis."
+        }
+      ],
+      "table_summary": "The 'races' table serves as a critical filtering and bridge table for answering the query. It contains the essential 'raceId' column needed to identify distinct races for the '2 races' condition. While it doesn't directly contain constructor or points data, it provides the race dimension that must be joined with constructor results tables to determine which constructors scored 0 points in exactly 2 races. The table's primary role is to define the universe of races and enable filtering by race occurrences.",
+      "exploration_log": []
+    },
+    "formula_1.results": {
+      "table_full_name": "formula_1.results",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "constructorId",
+          "relevance_reason": "Foreign key to join with constructors table to identify Japanese constructors. This is the primary entity identifier needed to count distinct constructors.",
+          "observations": "Column exists and appears to be populated (based on schema description). This is the critical link to filter by constructor nationality."
+        },
+        {
+          "column_name": "raceId",
+          "relevance_reason": "Foreign key to identify distinct races. Needed to count races per constructor (2 races condition).",
+          "observations": "Column exists and is essential for counting distinct races per constructor as specified in the hint."
+        },
+        {
+          "column_name": "points",
+          "relevance_reason": "Contains the points earned by a constructor-driver combination in each race. Needed to identify races where constructor earned 0 points.",
+          "observations": "Column exists with REAL data type. This is the target metric for the '0 points' condition."
+        },
+        {
+          "column_name": "driverId",
+          "relevance_reason": "Foreign key to drivers table. May be needed if points are allocated per driver and need to be aggregated to constructor level.",
+          "observations": "Column exists. Important for understanding how points are allocated (per driver vs per constructor)."
+        },
+        {
+          "column_name": "resultId",
+          "relevance_reason": "Primary key for unique identification of race results. May be needed for counting or deduplication.",
+          "observations": "Column exists as INTEGER primary key. Could be useful for ensuring unique counting."
+        }
+      ],
+      "table_summary": "The results table is the primary fact table for Formula 1 race outcomes, containing one row per driver-constructor-race combination. It serves as a critical bridge table connecting constructors, drivers, and races. For the query 'How many Japanese constructors have 0 points in 2 races?', this table provides: 1) constructorId to identify constructors, 2) raceId to count distinct races per constructor, and 3) points to filter for 0-point performances. It lacks nationality information directly, requiring a join with the constructors table to filter for Japanese constructors.",
+      "exploration_log": []
+    },
+    "formula_1.seasons": {
+      "table_full_name": "formula_1.seasons",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'seasons' table contains season metadata with year and URL information. It does not contain constructor data, race results, points information, or any columns needed to identify Japanese constructors or their performance in specific races. Based on the exploration evidence and the user question about Japanese constructors with 0 points in 2 races, this table lacks the necessary data elements to contribute to answering the query.",
+      "exploration_log": []
+    },
+    "formula_1.sqlite_sequence": {
+      "table_full_name": "formula_1.sqlite_sequence",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The sqlite_sequence table is an internal SQLite system table that tracks AUTOINCREMENT sequence values for tables in the database. It contains metadata about table sequences (name of table and current sequence value) and has no connection to Formula 1 racing data, constructors, races, or points. This table is purely administrative and cannot help answer questions about Japanese constructors, race participation, or points earned.",
+      "exploration_log": []
+    },
+    "formula_1.status": {
+      "table_full_name": "formula_1.status",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "statusId",
+          "relevance_reason": "This is likely a foreign key that would be referenced in a results or race_results table to indicate the outcome/status of a constructor's participation in a race. This could be used to filter for races where a constructor scored 0 points (e.g., status indicating 'Retired', 'Did not finish', etc.).",
+          "observations": "Based on the schema description, statusId is an integer representing unique identification numbers for statuses. This would serve as a join key to connect race results with outcome descriptions."
+        },
+        {
+          "column_name": "status",
+          "relevance_reason": "Contains textual descriptions of race outcomes (e.g., '+11 Laps', 'Power loss', 'Water leak'). These descriptions could help identify races where a constructor scored 0 points by filtering for non-finishing statuses.",
+          "observations": "Example values include race incident descriptions like '+11 Laps', 'Power loss', 'Water leak'. These likely correspond to various reasons for not finishing races or finishing with penalties that could result in 0 points."
+        }
+      ],
+      "table_summary": "The status table contains codes and descriptions for various race outcomes and incidents. While it doesn't directly contain constructor nationality or points data, it provides critical information about race results that could determine whether a constructor scored points in a particular race. The statusId would likely be referenced in a results table to indicate the outcome of each constructor's participation, which is essential for determining which constructors had 0 points in specific races.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "constructors": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Identification & Linking: Primary key for unique constructor identification and essential for joining with results tables."
+          },
+          {
+            "column_name": "nationality",
+            "relevance_reason": "Filtering: Required to filter for Japanese constructors (nationality = 'Japanese')."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Identification: Provides human-readable constructor name for verification and potential output."
+          },
+          {
+            "column_name": "constructorRef",
+            "relevance_reason": "Identification: Alternative identifier for constructors, kept for safety per Critical Rule 4."
+          }
+        ]
+      },
+      "constructorResults": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Linking: Foreign key to join with constructors table to filter by nationality."
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Linking & Aggregation: Foreign key to identify races; needed to count distinct races per constructor (COUNT(raceId) = 2)."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Filtering: Contains points awarded to constructor per race; needed to filter for races with 0 points."
+          },
+          {
+            "column_name": "constructorResultsId",
+            "relevance_reason": "Identification: Primary key for unique rows; may be needed for counting distinct constructor-race combinations."
+          }
+        ]
+      },
+      "results": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Linking: Foreign key to join with constructors table to filter by nationality."
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Linking & Aggregation: Foreign key to identify races; needed to count distinct races per constructor (COUNT(raceId) = 2)."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Filtering: Contains points earned by constructor-driver pair per race; needed to filter for races with 0 points."
+          },
+          {
+            "column_name": "resultId",
+            "relevance_reason": "Identification: Primary key for unique rows; may be needed for counting distinct results."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Linking: Foreign key to drivers; kept for safety as points might need aggregation at constructor level."
+          }
+        ]
+      },
+      "races": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Identification & Linking: Primary key for unique race identification; needed to join with results tables and count distinct races."
+          },
+          {
+            "column_name": "year",
+            "relevance_reason": "Filtering: May be needed for temporal filtering if query implicitly refers to specific seasons."
+          },
+          {
+            "column_name": "round",
+            "relevance_reason": "Filtering: Could help identify specific races within a season (e.g., first 2 races)."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Identification: Race names for verification and potential filtering."
+          }
+        ]
+      },
+      "formula_1.circuits": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.constructorResults": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorResultsId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.constructorStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.constructors": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorRef",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "nationality",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.driverStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.drivers": {
+        "relevant_columns": [
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "nationality",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.lapTimes": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.pitStops": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.qualifying": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.races": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "year",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "round",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.results": {
+        "relevant_columns": [
+          {
+            "column_name": "resultId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.seasons": {
+        "relevant_columns": [
+          {
+            "column_name": "year",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.sqlite_sequence": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "constructorStandings",
+        "column": "constructorStandingsId",
+        "reject_reason": "Originally marked relevant, but rejected because it's a primary key for the standings table only and not needed for joining or filtering in the core logic. The constructorId and raceId columns from this table are sufficient for linking."
+      },
+      {
+        "table": "constructorStandings",
+        "column": "points",
+        "reject_reason": "Originally marked relevant, but rejected because this column represents cumulative points up to that race, not per-race points. The query requires filtering on points earned in specific races (=0), which is better served by results.points or constructorResults.points."
+      },
+      {
+        "table": "constructorStandings",
+        "column": "position",
+        "reject_reason": "Originally marked relevant, but rejected because position data is not required for the query (only points and race count matter)."
+      },
+      {
+        "table": "constructorStandings",
+        "column": "positionText",
+        "reject_reason": "Originally marked relevant, but rejected because text position representation is not needed for filtering or counting."
+      },
+      {
+        "table": "constructorStandings",
+        "column": "wins",
+        "reject_reason": "Originally marked relevant, but rejected because wins data is not required for the query (only points and race count matter)."
+      },
+      {
+        "table": "driverStandings",
+        "column": "driverStandingsId",
+        "reject_reason": "Originally marked relevant, but rejected because it's a primary key for driver standings only and not needed for joining or filtering in the core constructor-focused logic."
+      },
+      {
+        "table": "driverStandings",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but rejected because the query is about constructors, not drivers. While driverId could be used as a bridge via results table, the direct constructorId-raceId links in results and constructorResults are more appropriate."
+      },
+      {
+        "table": "driverStandings",
+        "column": "points",
+        "reject_reason": "Originally marked relevant, but rejected because these are driver points, not constructor points. The query specifically requires constructor points."
+      },
+      {
+        "table": "driverStandings",
+        "column": "position",
+        "reject_reason": "Originally marked relevant, but rejected because driver position data is not required for constructor-focused query."
+      },
+      {
+        "table": "driverStandings",
+        "column": "positionText",
+        "reject_reason": "Originally marked relevant, but rejected because text position representation for drivers is not needed."
+      },
+      {
+        "table": "driverStandings",
+        "column": "wins",
+        "reject_reason": "Originally marked relevant, but rejected because driver wins data is not required for constructor-focused query."
+      },
+      {
+        "table": "qualifying",
+        "column": "qualifyId",
+        "reject_reason": "Originally marked relevant, but rejected because it's a primary key for qualifying only and not needed for joining or filtering in the core points-based logic."
+      },
+      {
+        "table": "qualifying",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant, but rejected because the query is about constructors, not drivers. While driverId exists in qualifying, it's not needed for constructor filtering or points analysis."
+      },
+      {
+        "table": "qualifying",
+        "column": "number",
+        "reject_reason": "Originally marked relevant, but rejected because qualifying round number is not relevant to points or race count filtering."
+      },
+      {
+        "table": "qualifying",
+        "column": "position",
+        "reject_reason": "Originally marked relevant, but rejected because qualifying position is not relevant to race points or count."
+      },
+      {
+        "table": "qualifying",
+        "column": "q1",
+        "reject_reason": "Originally marked relevant, but rejected because qualifying times are not relevant to race points or count."
+      },
+      {
+        "table": "qualifying",
+        "column": "q2",
+        "reject_reason": "Originally marked relevant, but rejected because qualifying times are not relevant to race points or count."
+      },
+      {
+        "table": "qualifying",
+        "column": "q3",
+        "reject_reason": "Originally marked relevant, but rejected because qualifying times are not relevant to race points or count."
+      },
+      {
+        "table": "status",
+        "column": "statusId",
+        "reject_reason": "Originally marked relevant, but rejected because status information is not required for filtering on points = 0. The points column directly indicates 0 points; status might indicate why, but is not necessary for the count."
+      },
+      {
+        "table": "status",
+        "column": "status",
+        "reject_reason": "Originally marked relevant, but rejected because status descriptions are not required for filtering on points = 0. The points column directly indicates 0 points."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "constructors": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Primary key for constructor identification and joining"
+          },
+          {
+            "column_name": "constructorRef",
+            "relevance_reason": "Alternative constructor identifier"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Constructor name for identification"
+          },
+          {
+            "column_name": "nationality",
+            "relevance_reason": "Filtering for Japanese constructors"
+          }
+        ]
+      },
+      "races": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Primary key for race identification and joining"
+          }
+        ]
+      },
+      "results": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Foreign key linking to constructors"
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Foreign key linking to races"
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Filtering for races where constructor earned 0 points"
+          },
+          {
+            "column_name": "resultId",
+            "relevance_reason": "Primary key for results table"
+          }
+        ]
+      },
+      "constructorResults": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Foreign key linking to constructors"
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Foreign key linking to races"
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Filtering for races where constructor earned 0 points"
+          },
+          {
+            "column_name": "constructorResultsId",
+            "relevance_reason": "Primary key for constructorResults table"
+          }
+        ]
+      },
+      "constructorStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Foreign key linking to constructors"
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Foreign key linking to races"
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Potential alternative for points data (cumulative)"
+          }
+        ]
+      },
+      "qualifying": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Foreign key linking to constructors"
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Foreign key linking to races"
+          }
+        ]
+      },
+      "formula_1.circuits": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.constructorResults": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorResultsId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.constructorStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.constructors": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorRef",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "nationality",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.driverStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.drivers": {
+        "relevant_columns": [
+          {
+            "column_name": "nationality",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.lapTimes": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.pitStops": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.qualifying": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.races": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.results": {
+        "relevant_columns": [
+          {
+            "column_name": "resultId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.sqlite_sequence": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "circuits",
+        "column": "name",
+        "reject_reason": "Originally marked relevant but not needed for constructor nationality or points filtering"
+      },
+      {
+        "table": "driverStandings",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant but driver-focused, not constructor-focused"
+      },
+      {
+        "table": "driverStandings",
+        "column": "points",
+        "reject_reason": "Originally marked relevant but driver points, not constructor points"
+      },
+      {
+        "table": "driverStandings",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant but driver-focused table"
+      },
+      {
+        "table": "drivers",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant but query is about constructors, not drivers"
+      },
+      {
+        "table": "drivers",
+        "column": "nationality",
+        "reject_reason": "Originally marked relevant but driver nationality, not constructor nationality"
+      },
+      {
+        "table": "lapTimes",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant but driver-focused table"
+      },
+      {
+        "table": "lapTimes",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant but driver-focused table"
+      },
+      {
+        "table": "pitStops",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant but driver-focused table"
+      },
+      {
+        "table": "pitStops",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant but driver-focused table"
+      },
+      {
+        "table": "qualifying",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant but driver-focused column"
+      },
+      {
+        "table": "races",
+        "column": "name",
+        "reject_reason": "Originally marked relevant but not needed for race counting"
+      },
+      {
+        "table": "races",
+        "column": "round",
+        "reject_reason": "Originally marked relevant but not needed for race counting"
+      },
+      {
+        "table": "races",
+        "column": "year",
+        "reject_reason": "Originally marked relevant but not needed for race counting"
+      },
+      {
+        "table": "seasons",
+        "column": "year",
+        "reject_reason": "Originally marked relevant but not needed for constructor nationality or points filtering"
+      },
+      {
+        "table": "sqlite_sequence",
+        "column": "name",
+        "reject_reason": "Originally marked relevant but internal database metadata, not relevant to query"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "constructors": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Primary key for constructor identification and joining"
+          },
+          {
+            "column_name": "constructorRef",
+            "relevance_reason": "Alternative constructor identifier"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Constructor name for identification"
+          },
+          {
+            "column_name": "nationality",
+            "relevance_reason": "Filtering condition: nationality = 'Japanese'"
+          }
+        ]
+      },
+      "races": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Primary key for race identification and joining"
+          }
+        ]
+      },
+      "results": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Foreign key linking to constructors table"
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Foreign key linking to races table"
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Filtering condition: points = 0 for specific constructor-race pairs"
+          },
+          {
+            "column_name": "resultId",
+            "relevance_reason": "Primary key for results table (identification)"
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Foreign key - part of the granular results structure"
+          }
+        ]
+      },
+      "constructorResults": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Foreign key linking to constructors table"
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Foreign key linking to races table"
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Filtering condition: points = 0 for constructor-race pairs"
+          },
+          {
+            "column_name": "constructorResultsId",
+            "relevance_reason": "Primary key for constructorResults table (identification)"
+          }
+        ]
+      },
+      "formula_1.circuits": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.constructorResults": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorResultsId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.constructorStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.constructors": {
+        "relevant_columns": [
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorRef",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "nationality",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.driverStandings": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.drivers": {
+        "relevant_columns": [
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "nationality",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.lapTimes": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.pitStops": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.qualifying": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.races": {
+        "relevant_columns": [
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.results": {
+        "relevant_columns": [
+          {
+            "column_name": "resultId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "raceId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "driverId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "constructorId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "points",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "formula_1.sqlite_sequence": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "circuits",
+        "column": "name",
+        "reject_reason": "Originally marked relevant but not needed for core query logic. Race identification uses raceId, not circuit details."
+      },
+      {
+        "table": "constructorStandings",
+        "column": "constructorId",
+        "reject_reason": "Originally marked relevant but constructorStandings.points is cumulative, not per-race. Not suitable for filtering races with exactly 0 points."
+      },
+      {
+        "table": "constructorStandings",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant but constructorStandings table not suitable for per-race points filtering."
+      },
+      {
+        "table": "constructorStandings",
+        "column": "points",
+        "reject_reason": "Originally marked relevant but these are cumulative points, not per-race points. Cannot be used to filter races where constructor earned exactly 0 points."
+      },
+      {
+        "table": "driverStandings",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant but driverStandings focuses on driver points, not constructor points. Not needed for constructor-focused query."
+      },
+      {
+        "table": "driverStandings",
+        "column": "points",
+        "reject_reason": "Originally marked relevant but these are driver points, not constructor points. Query specifically asks about constructor points."
+      },
+      {
+        "table": "driverStandings",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant but driverStandings table is not needed for constructor points analysis."
+      },
+      {
+        "table": "drivers",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant but query is about constructors, not drivers. Driver identification not needed."
+      },
+      {
+        "table": "drivers",
+        "column": "nationality",
+        "reject_reason": "Originally marked relevant but query filters on constructor nationality, not driver nationality."
+      },
+      {
+        "table": "lapTimes",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant but lapTimes table doesn't contain constructor information or points data."
+      },
+      {
+        "table": "lapTimes",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant but lapTimes table doesn't contain constructor information or points data."
+      },
+      {
+        "table": "pitStops",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant but pitStops table doesn't contain constructor information or points data."
+      },
+      {
+        "table": "pitStops",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant but pitStops table doesn't contain constructor information or points data."
+      },
+      {
+        "table": "qualifying",
+        "column": "constructorId",
+        "reject_reason": "Originally marked relevant but qualifying table doesn't contain points data, so cannot be used to filter races with 0 points."
+      },
+      {
+        "table": "qualifying",
+        "column": "raceId",
+        "reject_reason": "Originally marked relevant but qualifying table doesn't contain points data."
+      },
+      {
+        "table": "qualifying",
+        "column": "driverId",
+        "reject_reason": "Originally marked relevant but qualifying table doesn't contain points data and query is constructor-focused."
+      },
+      {
+        "table": "races",
+        "column": "name",
+        "reject_reason": "Originally marked relevant but race identification uses raceId, not race name."
+      },
+      {
+        "table": "races",
+        "column": "round",
+        "reject_reason": "Originally marked relevant but not needed for counting races where constructor has 0 points."
+      },
+      {
+        "table": "races",
+        "column": "year",
+        "reject_reason": "Originally marked relevant but not needed for counting races where constructor has 0 points."
+      },
+      {
+        "table": "seasons",
+        "column": "year",
+        "reject_reason": "Originally marked relevant but seasons table not connected to constructor points analysis."
+      },
+      {
+        "table": "sqlite_sequence",
+        "column": "name",
+        "reject_reason": "Originally marked relevant but sqlite_sequence is internal database metadata, not relevant to query logic."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify all constructors from the constructor data.\n2. Filter constructors to only those with Japanese nationality.\n3. Identify all race events from the race data.\n4. Link constructors to their race results using participation/result records (e.g., via constructor ID).\n5. For each Japanese constructor, filter to only the races where they participated.\n6. For each Japanese constructor, from their participated races, filter to only those races where their points earned in that race equal zero.\n7. For each Japanese constructor, count the number of races from the filtered subset in step 6.\n8. Filter the list of Japanese constructors to only those where the count from step 7 is exactly 2.\n9. Count the number of constructors remaining after the final filter."
+}

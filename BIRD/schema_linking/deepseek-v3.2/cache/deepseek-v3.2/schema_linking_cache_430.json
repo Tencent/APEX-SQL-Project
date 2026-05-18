@@ -1,0 +1,892 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing individual cards and the entity representing groups of cards (e.g., sets).\n2. Filter the card entity to include only records where the language attribute is Italian.\n3. Filter the card entity further to include only records associated with the block named Shadowmoor.\n4. Link the filtered card entity to the group entity via their relationship to determine which groups contain these qualifying cards.\n5. For each group, count the number of qualifying Italian-language, Shadowmoor-block cards it contains.\n6. Sort the groups by this count in descending order, then by group identifier in ascending alphabetical order.\n7. From the sorted list, select the top two groups.\n8. Sort these two selected groups alphabetically by their identifier.\n9. Retrieve and output the identifiers of these top two groups.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "card_games.cards",
+      "card_games.foreign_data",
+      "card_games.legalities",
+      "card_games.rulings",
+      "card_games.set_translations",
+      "card_games.sets",
+      "card_games.sqlite_sequence"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a Magic: The Gathering card game database with multiple tables tracking cards, sets, foreign language versions, legalities, rulings, and translations. The core entities are: 1) Cards (individual card instances with attributes like name, type, mana cost, etc.), 2) Sets (collections/groups of cards released together, with attributes like block, release date, etc.), 3) Foreign Data (foreign language versions of cards), 4) Legalities (format legality status), 5) Rulings (official rulings), 6) Set Translations (set names in different languages), and 7) Sets (metadata about card sets). The database allows tracking which cards belong to which sets, their language variations, and associated metadata.",
+    "query_specific_content_analysis": "The query asks for 'top two sets of cards with their IDs that have Italian-language cards and are located in the Shadowmoor block in alphabetical order.' This requires: 1) Identifying Italian-language cards (language filter), 2) Identifying cards from the Shadowmoor block (block filter), 3) Grouping cards by their sets, 4) Counting Italian-language Shadowmoor-block cards per set, 5) Ranking sets by this count, 6) Selecting top two sets, 7) Sorting alphabetically by set identifier. Key terms mapping: 'Italian-language cards' → foreign_data.language = 'Italian'; 'Shadowmoor block' → sets.block = 'Shadowmoor'; 'sets of cards' → sets table (groups); 'set IDs' → sets.code (set identifier); 'top two' → ranking by count of qualifying cards per set. The logical path: Filter foreign_data for Italian language → Get associated card UUIDs → Filter cards by those UUIDs → Link cards to sets via setCode → Filter sets by block = 'Shadowmoor' → Count distinct Italian cards per set → Rank and select top two → Sort alphabetically by set code.",
+    "table_functions": {
+      "card_games.cards": "Acts as both a Filtering Table (contains card UUIDs and setCode for linking to sets) and a Bridge Table (connects foreign_data via uuid to sets via setCode). Contains the 'uuid' column (card identifier for joining with foreign_data), 'setCode' column (for joining with sets.code), and other card attributes that might be relevant for entity identification (id, name, number, etc.).",
+      "card_games.foreign_data": "Acts as a Filtering Table for language. Contains the 'language' column (for filtering Italian cards), 'uuid' column (for joining with cards.uuid), and other foreign card attributes (name, text, type) that could be relevant for entity identification.",
+      "card_games.sets": "Acts as a Target Table (contains set IDs/codes for output) and a Filtering Table (contains block for Shadowmoor filter). Contains 'code' column (set identifier for output and joining), 'block' column (for filtering Shadowmoor), 'name' column (set name, potentially for identification), and other set metadata (id, baseSetSize, type, etc.) that might be relevant for entity identification.",
+      "card_games.set_translations": "Potentially relevant as a Filtering Table for set language translations, but not directly needed since language filtering is on cards via foreign_data. Contains 'language' and 'setCode' columns, but query focuses on card language, not set name language.",
+      "card_games.legalities": "Not relevant - topic is about card sets/language/block, not format legality.",
+      "card_games.rulings": "Not relevant - topic is about card sets/language/block, not rulings.",
+      "card_games.sqlite_sequence": "Not relevant - internal SQLite metadata table."
+    }
+  },
+  "table_exploration": {
+    "card_games.cards": {
+      "table_full_name": "card_games.cards",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "uuid",
+          "relevance_reason": "Primary identifier for cards that can serve as a foreign key to join with foreign_data table which contains language information (including Italian). This is CRITICAL for identifying Italian-language cards.",
+          "observations": "Based on schema description, uuid is the universal unique identifier (v5) generated by MTGJSON and each entry is unique. This column is essential for bridging to language data."
+        },
+        {
+          "column_name": "setCode",
+          "relevance_reason": "Foreign key to join with sets table to identify cards from the Shadowmoor block. The query specifically asks for cards 'located in the Shadowmoor block'.",
+          "observations": "Contains set printing codes (e.g., 'GRN', 'PMEI', 'M11'). This column is needed to filter cards by their set/block membership."
+        },
+        {
+          "column_name": "id",
+          "relevance_reason": "Alternative unique identifier for cards that could be used for entity identification and counting distinct cards.",
+          "observations": "Represents the unique id number identifying cards within the cards table. Could be used for distinct counting operations."
+        },
+        {
+          "column_name": "name",
+          "relevance_reason": "Card name could be used for display purposes or alphabetical ordering as requested in the query.",
+          "observations": "Contains the name of the card, which might be useful for presentation or verification purposes."
+        },
+        {
+          "column_name": "printings",
+          "relevance_reason": "Contains a list of set printing codes the card was printed in, which might help identify cards from specific sets/blocks including Shadowmoor.",
+          "observations": "Contains formatted uppercase set codes (e.g., 'C17,C20,RTR', 'ATQ'). Could potentially help identify block membership."
+        }
+      ],
+      "table_summary": "The 'cards' table serves as a critical bridge table that connects card information with both language data (via uuid to foreign_data) and set/block information (via setCode to sets). While it doesn't directly contain language or block information, it provides the essential foreign keys needed to join with other tables that do contain this information. The table contains unique card identifiers (uuid, id) and set codes (setCode) that are necessary to answer the query about Italian-language cards in the Shadowmoor block.",
+      "exploration_log": []
+    },
+    "card_games.foreign_data": {
+      "table_full_name": "card_games.foreign_data",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "language",
+          "relevance_reason": "This column is essential for filtering Italian-language cards as required by the query. The query specifically asks for 'Italian-language cards'.",
+          "observations": "Based on the schema, this column contains language values like 'Chinese Traditional', 'Hebrew', 'Russian', and likely includes 'Italian' or similar values for Italian cards."
+        },
+        {
+          "column_name": "uuid",
+          "relevance_reason": "This is a unique identifier that likely serves as a foreign key to join with the main 'cards' table or other tables containing set/block information. The query asks for 'cards with their IDs' and this column provides the card identification needed for joining.",
+          "observations": "The schema shows this is a unique identifier for each row, with example UUID values provided."
+        },
+        {
+          "column_name": "multiverseid",
+          "relevance_reason": "This column may be important for connecting to set/block information. The query mentions 'Shadowmoor block' which is likely associated with set information that could be linked via multiverseid.",
+          "observations": "The schema indicates this is a foreign multiverse identifier, which could be used to link to set/block tables."
+        },
+        {
+          "column_name": "name",
+          "relevance_reason": "While not directly required for the answer, this column contains the foreign name of cards and could be useful for entity identification or verification purposes.",
+          "observations": "Contains foreign language card names, which could help verify Italian cards."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "This column contains card type information which might be relevant for entity identification or filtering, though not directly required for the query.",
+          "observations": "Contains foreign language card types with examples like 'Criatura Lendária — Zumbi Naga'."
+        }
+      ],
+      "table_summary": "This table serves as a critical filter and bridge table for the query. It contains the 'language' column needed to filter Italian-language cards and the 'uuid' column needed to join with the main cards table to access set/block information (specifically Shadowmoor block). While it doesn't directly contain set/block information, it provides the essential filtering mechanism (language = Italian) and the join key (uuid) to connect to tables that do contain the required set/block data.",
+      "exploration_log": []
+    },
+    "card_games.legalities": {
+      "table_full_name": "card_games.legalities",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'legalities' table tracks the legality status of cards in various game formats (like vintage, modern, future), indicating whether cards are legal, banned, or restricted in those formats. It does not contain any information about card sets, languages, blocks, or the specific attributes needed to answer the query about Italian-language cards in the Shadowmoor block.",
+      "exploration_log": []
+    },
+    "card_games.rulings": {
+      "table_full_name": "card_games.rulings",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'rulings' table contains administrative or regulatory decisions about card games, with columns for unique identifiers (id, uuid), dates, and descriptive text. Based on the exploration evidence, this table does not contain any data related to card sets, card languages (Italian), or game blocks (Shadowmoor). The text column appears to contain ruling descriptions, not card or set information. This table is focused on game rulings rather than card metadata, making it irrelevant to the user's query about finding specific card sets with Italian-language cards in the Shadowmoor block.",
+      "exploration_log": []
+    },
+    "card_games.set_translations": {
+      "table_full_name": "card_games.set_translations",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "language",
+          "relevance_reason": "Provides filtering capability for Italian-language sets. The query specifically asks for 'Italian-language cards', and this column contains language values including 'Italian'.",
+          "observations": "From schema: Contains 'Italian' as one of the possible language values. This is a direct match for the language filter requirement."
+        },
+        {
+          "column_name": "setCode",
+          "relevance_reason": "Contains set codes that can be used to identify sets in the Shadowmoor block. The query asks for sets 'located in the Shadowmoor block', and set codes typically identify specific sets/blocks in card games.",
+          "observations": "From schema: Contains set codes like '9ED', 'BFZ', '7ED'. This column can potentially identify Shadowmoor block sets through pattern matching or joining with other tables."
+        },
+        {
+          "column_name": "id",
+          "relevance_reason": "The query explicitly asks for 'sets of cards with their IDs'. This column contains unique IDs for sets within this table context.",
+          "observations": "From schema: Described as 'a unique id identifying this set within the context of the table'. This directly matches the requirement to return set IDs."
+        }
+      ],
+      "table_summary": "This table contains translations of set names in various languages, including Italian. It provides set IDs, set codes, and language information that can be used to filter Italian-language sets and potentially identify Shadowmoor block sets through set codes. While it doesn't directly contain card-level language data, it provides set-level language metadata that could be relevant for identifying Italian-language sets.",
+      "exploration_log": []
+    },
+    "card_games.sets": {
+      "table_full_name": "card_games.sets",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "id",
+          "relevance_reason": "Primary identifier for sets, required for output as 'sets of cards with their IDs'",
+          "observations": "Unique integer identifier for each set, will be needed in final output"
+        },
+        {
+          "column_name": "code",
+          "relevance_reason": "Set identifier code, potentially needed for output or joining with other tables",
+          "observations": "Text code representing the set, may be used as alternative identifier"
+        },
+        {
+          "column_name": "name",
+          "relevance_reason": "Set name for identification and alphabetical ordering",
+          "observations": "Text name of the set, required for alphabetical ordering as specified in query"
+        },
+        {
+          "column_name": "block",
+          "relevance_reason": "Critical filter column for 'Shadowmoor block' restriction",
+          "observations": "Contains block names including 'Shadowmoor' for filtering"
+        },
+        {
+          "column_name": "isForeignOnly",
+          "relevance_reason": "Potential indicator for non-English/Italian language availability",
+          "observations": "Integer flag that might indicate sets available outside USA, possibly related to language"
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Set type metadata that might correlate with language availability",
+          "observations": "Various set types (expansion, core, promo, etc.) that could affect language distribution"
+        },
+        {
+          "column_name": "parentCode",
+          "relevance_reason": "Foreign key to parent sets, might be needed for set variations with different languages",
+          "observations": "Links to parent sets for variations like promotions or special editions"
+        }
+      ],
+      "table_summary": "The 'sets' table contains metadata about Magic: The Gathering card sets including identifiers (id, code), names, block information, and set characteristics. It serves as both a target table (providing set IDs and names for output) and a filtering table (contains 'block' column for Shadowmoor filter). While it doesn't directly contain language information, it provides the foundational set identifiers needed to join with other tables that might contain card-level language data.",
+      "exploration_log": []
+    },
+    "card_games.sqlite_sequence": {
+      "table_full_name": "card_games.sqlite_sequence",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The sqlite_sequence table is an internal SQLite metadata table that tracks auto-increment sequence values for tables with INTEGER PRIMARY KEY columns. It contains only two columns: 'name' (table name) and 'seq' (last sequence value). This table has no relationship to card games, card sets, languages, or blocks, and serves purely as database infrastructure.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "cards": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Primary identifier for cards; needed to join with foreign_data table to identify Italian-language cards (Linking)"
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Foreign key to join with sets table to identify cards from Shadowmoor block (Linking)"
+          }
+        ]
+      },
+      "foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "language",
+            "relevance_reason": "Essential for filtering Italian-language cards as required by query (Filtering)"
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Foreign key to join with cards table to access set/block information (Linking)"
+          }
+        ]
+      },
+      "sets": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Primary identifier for sets; explicitly requested in output as 'set IDs' (Direct Result/Identification)"
+          },
+          {
+            "column_name": "code",
+            "relevance_reason": "Set identifier code; needed for joining with cards.setCode and for output (Linking/Direct Result)"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Set name; required for alphabetical ordering as specified in query (Grouping & Sorting)"
+          },
+          {
+            "column_name": "block",
+            "relevance_reason": "Critical filter column for 'Shadowmoor block' restriction (Filtering)"
+          }
+        ]
+      },
+      "card_games.cards": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.legalities": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.rulings": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.set_translations": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sets": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "block",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "code",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sqlite_sequence": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "cards",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because uuid is sufficient for joining and counting distinct cards. The query requires counting Italian-language cards per set, which can be done using uuid."
+      },
+      {
+        "table": "cards",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but rejected because card names are not needed for the final output which only requires set IDs and names. The query asks for 'sets of cards with their IDs', not individual card names."
+      },
+      {
+        "table": "foreign_data",
+        "column": "multiverseid",
+        "reject_reason": "Originally marked relevant, but rejected because uuid provides sufficient linking between foreign_data and cards tables. The exploration query successfully joined tables using uuid only."
+      },
+      {
+        "table": "foreign_data",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because uuid is sufficient for joining and the foreign_data.id is not needed for counting distinct Italian cards per set."
+      },
+      {
+        "table": "sets",
+        "column": "isForeignOnly",
+        "reject_reason": "Originally marked relevant, but rejected because the exploration shows successful filtering using only block='Shadowmoor' and language='Italian'. No additional filtering based on set characteristics is needed."
+      },
+      {
+        "table": "sets",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because the exploration shows successful filtering using only block='Shadowmoor' and language='Italian'. No additional filtering based on set type is needed."
+      },
+      {
+        "table": "sets",
+        "column": "parentCode",
+        "reject_reason": "Originally marked relevant, but rejected because the exploration shows successful filtering using only block='Shadowmoor' and language='Italian'. No need to consider parent-child set relationships."
+      },
+      {
+        "table": "set_translations",
+        "column": "language",
+        "reject_reason": "Originally marked relevant, but rejected because the query requires Italian-language CARDS, not Italian-language set names. The foreign_data table already provides card-level language filtering."
+      },
+      {
+        "table": "set_translations",
+        "column": "setCode",
+        "reject_reason": "Originally marked relevant, but rejected because the exploration shows successful joining using cards.setCode = sets.code without needing set_translations."
+      },
+      {
+        "table": "set_translations",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because the query asks for set IDs from the sets table, not from set_translations. The exploration shows sets.id is the appropriate identifier."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "cards": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Primary key for joining with foreign_data table to identify Italian-language cards"
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Foreign key for joining with sets table to identify Shadowmoor block sets"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Alternative identifier for counting distinct cards"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Entity identification for cards"
+          }
+        ]
+      },
+      "foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Foreign key for joining with cards table"
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Filtering condition for Italian-language cards"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Alternative identifier for foreign data records"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Entity identification for foreign card names"
+          }
+        ]
+      },
+      "sets": {
+        "relevant_columns": [
+          {
+            "column_name": "code",
+            "relevance_reason": "Primary key for joining with cards.setCode and output column for set IDs"
+          },
+          {
+            "column_name": "block",
+            "relevance_reason": "Filtering condition for Shadowmoor block"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Entity identification for set names"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Alternative identifier for sets"
+          }
+        ]
+      },
+      "card_games.cards": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.legalities": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.rulings": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.set_translations": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sets": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "block",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "code",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sqlite_sequence": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "legalities",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but legalities table is not relevant to the query topic (Italian-language cards in Shadowmoor block)"
+      },
+      {
+        "table": "legalities",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but legalities table is not relevant to the query topic"
+      },
+      {
+        "table": "rulings",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rulings table is not relevant to the query topic"
+      },
+      {
+        "table": "rulings",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but rulings table is not relevant to the query topic"
+      },
+      {
+        "table": "set_translations",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but set_translations table is not relevant (query focuses on card language, not set name translations)"
+      },
+      {
+        "table": "set_translations",
+        "column": "language",
+        "reject_reason": "Originally marked relevant, but set_translations table is not relevant to the query topic"
+      },
+      {
+        "table": "set_translations",
+        "column": "setCode",
+        "reject_reason": "Originally marked relevant, but set_translations table is not relevant to the query topic"
+      },
+      {
+        "table": "sqlite_sequence",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but sqlite_sequence is an internal SQLite metadata table unrelated to the query"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "cards": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Primary key for joining with foreign_data table and counting distinct cards"
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Foreign key for joining with sets table"
+          },
+          {
+            "column_name": "id",
+            "relevance_reason": "Alternative identifier for counting distinct cards"
+          }
+        ]
+      },
+      "foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Foreign key for joining with cards table"
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Filtering condition for Italian-language cards"
+          }
+        ]
+      },
+      "sets": {
+        "relevant_columns": [
+          {
+            "column_name": "code",
+            "relevance_reason": "Primary key for joining with cards.setCode, output column for set IDs, and sorting alphabetically"
+          },
+          {
+            "column_name": "block",
+            "relevance_reason": "Filtering condition for Shadowmoor block"
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Entity identification for set names"
+          }
+        ]
+      },
+      "card_games.cards": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.foreign_data": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.legalities": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.rulings": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "uuid",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.set_translations": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "language",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "setCode",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sets": {
+        "relevant_columns": [
+          {
+            "column_name": "id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "block",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "code",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "card_games.sqlite_sequence": {
+        "relevant_columns": [
+          {
+            "column_name": "name",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "cards",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but rejected because card names are not needed for counting Italian-language cards per set in Shadowmoor block"
+      },
+      {
+        "table": "foreign_data",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because foreign_data.id is not needed for counting distinct cards"
+      },
+      {
+        "table": "foreign_data",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but rejected because foreign card names are not needed for counting Italian-language cards per set"
+      },
+      {
+        "table": "sets",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because sets.id is not needed when sets.code serves as primary key for joins and output"
+      },
+      {
+        "table": "legalities",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because legalities table is not relevant to the topic of card sets, language, and blocks"
+      },
+      {
+        "table": "legalities",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but rejected because legalities table is not relevant to the topic of card sets, language, and blocks"
+      },
+      {
+        "table": "rulings",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because rulings table is not relevant to the topic of card sets, language, and blocks"
+      },
+      {
+        "table": "rulings",
+        "column": "uuid",
+        "reject_reason": "Originally marked relevant, but rejected because rulings table is not relevant to the topic of card sets, language, and blocks"
+      },
+      {
+        "table": "set_translations",
+        "column": "id",
+        "reject_reason": "Originally marked relevant, but rejected because set_translations deals with set name translations, not card language filtering"
+      },
+      {
+        "table": "set_translations",
+        "column": "language",
+        "relevance_reason": "Originally marked relevant, but rejected because set_translations deals with set name translations, not card language filtering"
+      },
+      {
+        "table": "set_translations",
+        "column": "setCode",
+        "reject_reason": "Originally marked relevant, but rejected because set_translations deals with set name translations, not card language filtering"
+      },
+      {
+        "table": "sqlite_sequence",
+        "column": "name",
+        "reject_reason": "Originally marked relevant, but rejected because sqlite_sequence is an internal SQLite metadata table unrelated to the query"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing individual cards and the entity representing groups of cards (e.g., sets).\n2. Filter the card entity to include only records where the language attribute is Italian.\n3. Filter the card entity further to include only records associated with the block named Shadowmoor.\n4. Link the filtered card entity to the group entity via their relationship to determine which groups contain these qualifying cards.\n5. For each group, count the number of qualifying Italian-language, Shadowmoor-block cards it contains.\n6. Sort the groups by this count in descending order, then by group identifier in ascending alphabetical order.\n7. From the sorted list, select the top two groups.\n8. Sort these two selected groups alphabetically by their identifier.\n9. Retrieve and output the identifiers of these top two groups."
+}

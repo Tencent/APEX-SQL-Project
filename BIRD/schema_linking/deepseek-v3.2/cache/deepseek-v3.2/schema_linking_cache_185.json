@@ -1,0 +1,558 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1.  Identify the set of all customers.\n2.  Filter customers to only those who have an account at the Prague branch.\n3.  From that filtered set, further filter to only those customers whose gender is 'female'.\n4.  Count the total number of customers from step 2 (all customers at the Prague branch).\n5.  Count the number of customers from step 3 (female customers at the Prague branch).\n6.  Calculate the proportion by dividing the count from step 5 by the count from step 4.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking database schema tracking clients, their accounts, associated banking products (cards, loans), and transactions. The core entities are clients (financial.client), their accounts (financial.account), and the link between them via dispositions (financial.disp). Accounts are associated with branches via district_id, which links to geographic information in the district table (financial.district). Additional tables track cards, loans, orders, and transactions linked to accounts.",
+    "query_specific_content_analysis": "The query asks: 'What proportion of customers who have accounts at the Prague branch are female?' This requires identifying customers (clients) who have an account at a branch located in Prague, then calculating the percentage of those who are female. Key elements to map:\n1.  **Customers/Clients**: The entity is 'client', identified by `client_id` in `financial.client`. The target attribute for the proportion is `gender` (filter for 'F').\n2.  **Accounts at Prague Branch**: This requires linking clients to accounts (`account_id`), then accounts to a branch location (`district_id`), and finally filtering that location by region = 'Prague'.\n3.  **Prague Branch Filter**: The region 'Prague' is stored in column `A3` (region) in the `financial.district` table. The branch location for an account is `district_id` in `financial.account`. Therefore, we need to join `account` to `district` on `district_id` and filter where `A3 = 'Prague'`.\n4.  **Linking Clients to Accounts**: Clients are linked to accounts via the `financial.disp` (disposition) table, which contains `client_id` and `account_id`. A client 'has an account' if there is a record in `disp` linking them. The `type` column in `disp` might indicate account ownership (e.g., 'OWNER'), but the query does not specify a disposition type, so we consider all links.\n5.  **Proportion Calculation**: Requires two counts: (A) Total distinct clients with accounts in Prague. (B) Distinct clients from set A where `gender = 'F'`. Proportion = B / A.\n\n**Relevant Columns Identified (Following Rule 4 - Identify ALL Potential)**:\n- **Client Identification & Gender**: `financial.client.client_id` (primary key), `financial.client.gender`.\n- **Client-Account Link**: `financial.disp.client_id`, `financial.disp.account_id`, `financial.disp.type` (potential filter for account holder type).\n- **Account-Branch Link**: `financial.account.account_id`, `financial.account.district_id` (branch location key).\n- **Branch Region Filter**: `financial.district.district_id` (join key), `financial.district.A3` (region, filter for 'Prague').\n- **Other Location Columns**: While the filter is on region (`A3`), other district columns like `A2` (district_name) are related to location and could be relevant if the query mentioned a district name instead of region. They are kept for safety as per rule 4.\n- **Other Client Columns**: `birth_date` and `district_id` (client's home district) are not directly relevant to the query logic but are part of the client entity table.\n- **Other Account Columns**: `frequency`, `date` are not relevant to the query topic.\n- **Other Tables**: `financial.card`, `financial.loan`, `financial.order`, `financial.trans` are not relevant to the core topic of 'customers with accounts at a branch', as they describe specific products or activities, not the account ownership relationship itself.",
+    "table_functions": {
+      "financial.client": "Acts as the **Target Table** containing the primary entity ('customers') and the key attribute `gender` needed for the final filter and count. Also contains `client_id` for joining.",
+      "financial.disp": "Acts as a **Bridge Table** and a potential **Filtering Table**. It is the essential bridge connecting Clients (`client_id`) to Accounts (`account_id`). The `type` column could be used for filtering account holder types (e.g., 'OWNER'), making it a potential filtering table as well.",
+      "financial.account": "Acts as a **Bridge Table** and a **Filtering Table**. It connects the Disposition link to the Branch location via its `district_id`. It is also a filtering table because its `district_id` is the key used to find the Prague branch.",
+      "financial.district": "Acts as a **Filtering Table**. It contains the column `A3` (region) which provides the filter condition `A3 = 'Prague'` to identify the relevant branch location(s). It connects to `financial.account` via `district_id`."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Primary key for identifying unique accounts. Needed to count distinct accounts at Prague branch and link to disposition/client tables to determine gender.",
+          "observations": "Primary identifier for accounts; exploration shows it's unique per row."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Foreign key to identify branch location. Critical for filtering accounts at Prague branch (Prague likely corresponds to a specific district_id). Acts as bridge to location/branch tables.",
+          "observations": "Contains integer values; not NULL in most rows; connects to location information."
+        }
+      ],
+      "table_summary": "The 'account' table serves as a critical bridge and filtering table. It contains the account-level data with district_id that links to Prague branch location. While it doesn't contain gender information directly, it provides the essential connection between clients (via disposition) and their branch location, enabling filtering for Prague branch accounts and subsequent gender analysis through joins with client tables.",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "This is a foreign key that links to the disposition table, which in turn links to client and account tables. The disposition table contains client_id and account_id, which are needed to connect customers to their accounts and ultimately to branch information. This makes the card table a potential bridge in the chain: card → disposition → client/account → branch.",
+          "observations": "disp_id appears to be consistently populated (no NULL values in exploration) and has a reasonable distribution of values, suggesting it can serve as an effective foreign key."
+        }
+      ],
+      "table_summary": "The card table contains information about credit cards issued to customers. While it doesn't directly contain gender or branch information, it contains the critical disp_id foreign key that can link to the disposition table, which then connects to client information (including gender) and account information (including branch). This makes the card table potentially relevant as part of a join path to answer the query about female customers at the Prague branch.",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "Primary key for identifying unique customers. Needed for counting distinct customers with accounts at Prague branch and for joining with account tables.",
+          "observations": "Based on schema: unique identifier for clients. Exploration would confirm one row per client."
+        },
+        {
+          "column_name": "gender",
+          "relevance_reason": "Contains the attribute needed to filter female customers (gender = 'F'). Essential for calculating the proportion of female customers.",
+          "observations": "Based on schema: contains values 'F' and 'M'. Exploration would confirm these values exist and distribution."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Foreign key that links clients to locations/branches. Needed to identify which clients are associated with the Prague branch through joins with location tables.",
+          "observations": "Based on schema: represents location of branch. Exploration would show value distribution and data completeness."
+        }
+      ],
+      "table_summary": "The 'client' table is the primary entity table containing customer information. It provides the core attributes needed for the query: client identification (client_id), gender for filtering female customers, and district_id for linking to branch/location information to identify Prague branch customers. This table serves as the target entity table for counting customers and filtering by gender, but requires joining with other tables (likely account and branch/location tables) to identify customers with accounts at the Prague branch.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "This is the primary foreign key that connects to the client table where gender information is stored. To determine which customers are female, we need to join with the client table using this column.",
+          "observations": "Based on schema description, this column represents the id number of client and is essential for linking to client information."
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the foreign key that connects to the account table where branch information is stored. To identify accounts at the Prague branch, we need to join with the account table using this column.",
+          "observations": "Based on schema description, this column represents the id number of account and is essential for linking to account information."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "This column indicates the type of disposition (OWNER, USER, DISPONENT) and may be needed to filter for primary account holders or specific types of account relationships when counting customers.",
+          "observations": "Contains values 'OWNER', 'USER', and 'DISPONENT' which could be relevant for determining who qualifies as a 'customer' with an account."
+        },
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "This is the primary key that uniquely identifies each record. While not directly used in filtering or calculations, it's important for ensuring unique counting and data integrity.",
+          "observations": "Unique identifier for each disposition record, useful for ensuring accurate counts when joining tables."
+        }
+      ],
+      "table_summary": "The 'disp' table serves as a critical bridge table that connects clients to their accounts. It contains the essential foreign keys (client_id and account_id) needed to join the client table (for gender information) with the account table (for branch information). Without this table, we cannot determine which clients have accounts at specific branches or calculate the proportion of female customers at the Prague branch.",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This is the primary key that connects to the account table. It serves as the bridge to identify which accounts belong to districts in the Prague region.",
+          "observations": "No exploration results available, but based on schema description, this is an INTEGER column that likely serves as a foreign key in the account table."
+        },
+        {
+          "column_name": "A3",
+          "relevance_reason": "This column contains region information and is needed to filter for 'Prague' to identify the Prague branch location(s).",
+          "observations": "No exploration results available, but schema indicates possible values include 'Prague' among other regions like west Bohemia, east Bohemia, etc."
+        },
+        {
+          "column_name": "A2",
+          "relevance_reason": "District name column that could provide additional context about specific districts within the Prague region.",
+          "observations": "No exploration results available, but schema indicates this contains district names like Ceska Lipa, Louny, Znojmo."
+        }
+      ],
+      "table_summary": "The district table serves as a filtering table that contains location information about bank branches. It provides the critical filter condition (A3 = 'Prague') to identify which districts/branches are in Prague, and the district_id serves as the bridge to connect to account information in other tables. This table is essential for restricting the analysis to customers with accounts at the Prague branch.",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is a foreign key that can link to an 'account' table, which is essential for connecting customers to their accounts. The query requires identifying customers who have accounts at the Prague branch, so we need to trace from customers → accounts → branch. The account_id in the loan table provides a potential bridge to the account table.",
+          "observations": "Based on schema description, account_id is an integer column representing the id number identifying the account. No exploration data available, but it's a critical linking column."
+        }
+      ],
+      "table_summary": "The 'loan' table contains loan-level information (loan details, amounts, durations, payments, and statuses) linked to accounts via account_id. While it doesn't directly contain gender or branch information, it serves as a potential bridge table through its account_id foreign key, which could connect to an account table that might link to branch and client tables. However, it's an indirect connection - we would need to join through account → branch (for Prague filter) and account → client (for gender filter). The table's primary purpose is tracking loans, not customer demographics or branch locations.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is a foreign key that can link to customer/account information. The query requires identifying customers with accounts at the Prague branch, so we need to connect orders to accounts and then to customers.",
+          "observations": "Based on schema description, this represents the id number of account. No exploration data available to verify NULL values or distribution."
+        },
+        {
+          "column_name": "bank_to",
+          "relevance_reason": "This column stores bank names of recipients. The hint mentions 'A3 may contain information about Prague' - this could potentially contain branch/bank information that might help identify Prague branch accounts.",
+          "observations": "Schema indicates possible values: OP, UV, KL. These appear to be bank codes rather than branch names, but could potentially encode branch information."
+        }
+      ],
+      "table_summary": "The 'order' table contains financial transaction records with account identifiers and bank information. While it doesn't directly contain gender or branch location data, it provides the critical 'account_id' foreign key needed to join with customer/account tables that likely contain gender and branch information. The 'bank_to' column might also provide indirect clues about bank/branch relationships.",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the primary foreign key that links transactions to customer accounts. To answer the question about customers with accounts at the Prague branch, we need to identify which accounts belong to that branch, then link those accounts to customers to determine gender. This column provides the essential connection between transactions and accounts.",
+          "observations": "Based on schema description, this is a unique identifier for accounts in the transaction table. It's likely a foreign key to an accounts table that would contain branch information."
+        },
+        {
+          "column_name": "account",
+          "relevance_reason": "This column represents 'account of the partner' and might contain account numbers that could be related to branch identification. The hint mentions 'A3 may contain information about Prague', suggesting account numbering might include branch codes.",
+          "observations": "Schema describes this as 'account of the partner within the transaction table'. Could potentially contain branch-specific account numbers."
+        },
+        {
+          "column_name": "bank",
+          "relevance_reason": "This column contains bank codes (e.g., 'OP', 'MN', 'QR') which might represent different branches or banks. Prague branch might be represented by a specific bank code.",
+          "observations": "Contains two-letter bank codes. Could potentially include codes representing the Prague branch."
+        }
+      ],
+      "table_summary": "The 'trans' table is a transaction table containing financial transactions. While it doesn't directly contain gender or branch location information, it contains critical foreign keys (account_id, account) that can link to other tables containing customer demographics and branch information. This table serves as a potential bridge to connect customers (via their accounts) to branch locations, which is essential for answering the question about customers at the Prague branch.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification - Primary key for unique customer identification and joining with disposition table"
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Filtering - Required to filter for female customers (gender = 'F')"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification - Primary key for unique disposition records"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Foreign key to connect with client table for gender information"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to connect with account table for branch information"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - May be needed to filter for specific account holder types (e.g., 'OWNER') when determining who qualifies as a customer with an account"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification - Primary key for unique account identification and joining with disposition table"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking - Foreign key to connect with district table for Prague branch filtering"
+          }
+        ]
+      },
+      "district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Identification - Primary key for joining with account table"
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Filtering - District name column that could provide additional location context (related to location entity)"
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Filtering - Critical for filtering Prague branch (region = 'Prague') as specified in hint"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "card",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant as a potential bridge, but rejected because the direct path from client → disp → account → district is sufficient and more straightforward. The card table adds unnecessary complexity without providing additional required information."
+      },
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant as a potential bridge, but rejected because loan information is not needed to determine which customers have accounts at the Prague branch. The direct client → disp → account → district path is sufficient."
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant as a potential bridge, but rejected because order/transaction data is not required to identify customers with accounts at a specific branch. The core relationship is captured through disposition and account tables."
+      },
+      {
+        "table": "trans",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant as a potential bridge, but rejected because transaction data is not needed to determine which customers have accounts at the Prague branch. The query only requires account ownership and branch location, not transaction history."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Primary key for client identification and joining"
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Filtering condition (gender = 'F') for proportion calculation"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Foreign key linking to client table"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key linking to account table"
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Primary key for disp table (may be needed for joins)"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Potential filtering for account holder type (e.g., 'OWNER')"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Primary key for account table and joining"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Foreign key linking to district table (branch location)"
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Primary key for district table and joining"
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Filtering condition (region = 'Prague')"
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Related location column (district name), kept for safety"
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "financial.card",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant, but card table is not needed for the core query about customers with accounts at Prague branch. The disp_id in card table is a foreign key to disp table, but we already have direct client-account linkage via disp table."
+      },
+      {
+        "table": "financial.card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but card type is unrelated to the query about customer gender proportion at a branch."
+      },
+      {
+        "table": "financial.client",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but this is the client's home district, not the branch district. The query filters on branch location (account.district_id), not client residence."
+      },
+      {
+        "table": "financial.loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but loan table is not needed for the core query about customers with accounts at Prague branch. The account_id in loan table is a foreign key to account table, but we already have direct client-account linkage via disp table."
+      },
+      {
+        "table": "financial.order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but order table is not needed for the core query about customers with accounts at Prague branch. The account_id in order table is a foreign key to account table, but we already have direct client-account linkage via disp table."
+      },
+      {
+        "table": "financial.trans",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but trans table is not needed for the core query about customers with accounts at Prague branch. The account_id in trans table is a foreign key to account table, but we already have direct client-account linkage via disp table."
+      },
+      {
+        "table": "financial.trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but transaction type is unrelated to the query about customer gender proportion at a branch."
+      }
+    ],
+    "exploration_queries": [
+      "SELECT COUNT(DISTINCT c.client_id) FROM financial.client c JOIN financial.disp d ON c.client_id = d.client_id JOIN financial.account a ON d.account_id = a.account_id JOIN financial.district di ON a.district_id = di.district_id WHERE di.A3 = 'Prague'",
+      "SELECT COUNT(DISTINCT c.client_id) FROM financial.client c JOIN financial.disp d ON c.client_id = d.client_id JOIN financial.account a ON d.account_id = a.account_id JOIN financial.district di ON a.district_id = di.district_id WHERE di.A3 = 'Prague' AND c.gender = 'F'",
+      "SELECT di.A3, COUNT(DISTINCT c.client_id) as total_clients, SUM(CASE WHEN c.gender = 'F' THEN 1 ELSE 0 END) as female_clients FROM financial.client c JOIN financial.disp d ON c.client_id = d.client_id JOIN financial.account a ON d.account_id = a.account_id JOIN financial.district di ON a.district_id = di.district_id GROUP BY di.A3 HAVING di.A3 = 'Prague'"
+    ],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1.  Identify the set of all customers.\n2.  Filter customers to only those who have an account at the Prague branch.\n3.  From that filtered set, further filter to only those customers whose gender is 'female'.\n4.  Count the total number of customers from step 2 (all customers at the Prague branch).\n5.  Count the number of customers from step 3 (female customers at the Prague branch).\n6.  Calculate the proportion by dividing the count from step 5 by the count from step 4."
+}

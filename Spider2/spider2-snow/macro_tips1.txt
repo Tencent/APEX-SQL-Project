@@ -1,0 +1,121 @@
+======== Tips ========
+The following are some tips for reference when making plans.
+ These tips cover considerations to think about and general methodologies when making plans for queries involving various operations (e.g., division, aggregation, joins, etc.):
+
+**Division Operations**
+Considerations:
+- Is the denominator potentially zero?
+- Are there NULL values in the denominator?
+
+Planning Methodology:
+- When calculating ratios, PREFER filtering out rows where the denominator is zero (`WHERE denom > 0`) over returning NULL, unless preserving the complete ID list is explicitly required. For example, when the denominator comes from an aggregation, filter using `HAVING SUM(col) > 0`.
+- When the denominator might be NULL, plan to use COALESCE to treat NULL as zero before division.
+
+**Date/Time Operations**
+Considerations:
+- What format are date/time values stored in?
+- Are there invalid or zero date values?
+
+Planning Methodology:
+- When planning date operations on numeric columns, plan to verify the format first (YYYYMMDD, epoch seconds, etc.) and convert accordingly.
+- When date columns may contain zero or invalid values, plan to exclude rows where date > 0 and date IS NOT NULL.
+
+**JSON Data Extraction**
+Considerations:
+- Are JSON arrays/objects properly formatted?
+- Which keys contain the required data?
+
+Planning Methodology:
+- When extracting from JSON arrays, plan to use LATERAL FLATTEN to expand array elements.
+- When extracting specific fields from JSON objects, plan to use the key path (e.g., value:"key"::string) and handle NULL values.
+
+**String Matching and Filtering**
+Considerations:
+- Should matching be case-sensitive?
+- Are there leading/trailing spaces?
+
+Planning Methodology:
+- When matching strings case-insensitively, plan to use UPPER() or LOWER() on both sides of comparison.
+- When string values may have leading/trailing spaces, plan to use TRIM() before comparison.
+
+**Aggregation with NULL Handling**
+Considerations:
+- Should NULL be treated as zero or excluded aggregations?
+
+Planning Methodology:
+- When aggregating columns that may contain NULL, plan to use COALESCE to treat NULL as zero unless the query explicitly asks for 'valid data only'.
+- When counting distinct values, plan to exclude NULL values automatically as they don't contribute to distinct counts.
+
+**Geospatial Operations**
+Considerations:
+- Are coordinates in the correct order (lon, lat)?
+- Are geometry columns in the correct format?
+
+Planning Methodology:
+- When creating points from coordinates, plan to use ST_POINT(longitude, latitude) in that order.
+- When geometry columns are stored as binary or text, plan to convert to GEOGRAPHY type using TO_GEOGRAPHY() before spatial operations.
+
+**Pattern Matching with LIKE/ILIKE**
+Considerations:
+- Should partial matches be allowed?
+- Are wildcards needed?
+
+Planning Methodology:
+- When searching for substrings, plan to use LIKE with '%substring%' pattern.
+- When exact matches are required, plan to use exact string comparison without wildcards.
+
+**Epoch Timestamp Conversion**
+Considerations:
+- What unit is the epoch timestamp in (seconds, milliseconds, microseconds)?
+- What timezone should be used?
+
+Planning Methodology:
+- When epoch timestamps are in microseconds, plan to divide by 1,000,000 before converting to timestamp.
+- When converting epoch to timestamp, plan to use TO_TIMESTAMP_NTZ for UTC timestamps.
+
+**Handling Empty Strings vs NULL**
+Considerations:
+- Should empty strings be treated as NULL?
+- How to handle both NULL and empty string cases?
+
+Planning Methodology:
+- When empty strings should be treated as NULL, plan to filter out both NULL and empty string values using IS NOT NULL AND != ''.
+- When only NULL needs to be handled, plan to use IS NOT NULL filter.
+
+**Tie-breaking in Rankings**
+Considerations:
+- What should be the tie-breaker when values are equal?
+
+Planning Methodology:
+- When multiple rows have the same value for ranking, plan to use time order oralphabetical order of a secondary column as the tie-breaker.
+- When ranking with ROW_NUMBER(), plan to include additional columns in ORDER BY clause to ensure deterministic results.
+
+**Tables with Mixed Data Types (Long/Narrow Tables)**
+Considerations:
+- Does the table store different metrics or event types in the same column (e.g. a 'Value' column)?
+- Is there a 'Type', 'Category', or 'MetricID' column?
+
+Planning Methodology:
+- When querying a table that mixes different types of data, you MUST plan to filter for the specific type required (e.g., `WHERE MetricID = 'Population'`).
+- Never aggregate such tables without this filter, otherwise, you will sum up unrelated numbers (e.g. adding Population + Income).
+
+**Multi-Table Data Integration**
+Considerations:
+- Do the tables represent a Strict Hierarchy (Parent-Child) or Independent Events?
+- Will joining tables with time/region filters cause valid data loss?
+
+Planning Methodology:
+- When events in Table B are valid even without a match in Table A (Independent), plan to use `UNION ALL` followed by aggregation.
+- When Table B is only valid if it belongs to Table A (Hierarchy), plan to use `JOIN`.
+- When filtering multiple tables by Time Window, prefer `UNION ALL` strategies to preserve events that happen asynchronously.
+
+**Join Key Consistency**
+Considerations:
+- Do the join keys have the same data type?
+- Are there formatting differences (e.g., leading zeros, spaces)?
+
+Planning Methodology:
+- When joining strings, plan to handle potential whitespace using `TRIM()`.
+- When joining IDs, verify if one table uses zero-padding (e.g., '001') and the other does not (e.g., '1'). Plan to normalize formats.
+
+

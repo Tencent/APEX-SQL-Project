@@ -1,0 +1,493 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the set of all child post entities.\n2. From the child posts, determine the one with the maximum score value.\n3. Link that specific child post to its associated parent entity via the parent-child relationship.\n4. Retrieve the display name attribute from the linked parent entity.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a community question-and-answer database (codebase_community) with a structure centered around user-generated content. The core entity is the 'post' (in the 'posts' table), which can be a question, answer, or other type. Posts can have parent-child relationships (answers to questions, comments to posts). Users create posts, comments, badges, and votes. The schema tracks content (posts, comments), user activity (votes, badges, post history), and metadata (tags, post links).",
+    "query_specific_content_analysis": "The query asks: 'Describe the display name of the parent ID for child post with the highest score.'\n\n**Step-by-step logic and column identification:**\n1.  **Identify 'child post'**: A child post is defined by the hint: 'If the parent id is not null, the post is the child post.' Therefore, we must filter the `posts` table where `ParentId` IS NOT NULL.\n    *   Relevant column: `posts.ParentId`.\n2.  **Find the child post with the 'highest score'**: Among the child posts, we need the one with the maximum `Score`.\n    *   Relevant column: `posts.Score`.\n    *   We need to find `MAX(posts.Score)` where `posts.ParentId` IS NOT NULL.\n3.  **Get the 'parent ID' for that child post**: Once the highest-scoring child post is identified, we need the value of its `ParentId`. This `ParentId` is an integer referencing another post's `Id`.\n    *   Relevant column: `posts.ParentId` (from the identified child post).\n4.  **'Describe the display name of the parent ID'**: This means we need to find the display name associated with the *parent post* (the post whose `Id` matches the `ParentId` from step 3). The display name of a post's owner is stored in `OwnerDisplayName`.\n    *   To get this, we must join the child post result to the `posts` table again, on the condition `parent_post.Id = child_post.ParentId`.\n    *   Relevant column for the final answer: `posts.OwnerDisplayName` (from the parent post context).\n\n**Potential Columns for Safety (Rule 4):**\n*   **Entity Identification for Posts**: `posts.Id`, `posts.ParentId`. (Required for joining and filtering).\n*   **Entity Identification for Users (if needed for alternative logic)**: `posts.OwnerUserId`, `users.Id`, `users.DisplayName`. (Kept as `OwnerDisplayName` is directly available, but user columns are related).\n*   **Score and Filtering**: `posts.Score`, `posts.ParentId`.\n*   **Display Name**: `posts.OwnerDisplayName` (primary target), `posts.LastEditorDisplayName` (related name column), `users.DisplayName` (alternative source).\n*   **Other Post Attributes**: While not directly needed for the core logic, columns like `PostTypeId`, `Title`, `Body` might be in the `posts` table which is central to the query. The rule advises caution in removing attributes from a key table.\n\n**Tables Involved:** The primary and only necessary table is `codebase_community.posts`, used twice (once for child posts, once for parent posts). Other tables (`users`, `comments`, `votes`, etc.) are not directly relevant to the topic of finding a post's parent owner display name based on a post's score.",
+    "table_functions": {
+      "codebase_community.posts": "This is the **Target, Filtering, and Bridge table** all in one. 1) **Target**: It contains the final answer column `OwnerDisplayName` (of the parent post). 2) **Filtering**: It contains the columns for filtering child posts (`ParentId` IS NOT NULL) and for finding the maximum value (`Score`). 3) **Bridge**: It acts as its own bridge. To get from the high-scoring child post to its parent's display name, we must join the `posts` table to itself on `child.ParentId = parent.Id`."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The badges table tracks user achievements (badges) in the community, containing badge IDs, user IDs, badge names, and award dates. It does not contain any post-related data, scores, parent-child relationships, or display names needed to answer the query about child posts with the highest score.",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Score",
+          "relevance_reason": "Required to identify the highest score (MAX(Score)) as specified in the hint. This is the primary filter condition for finding the target comment.",
+          "observations": "Score column exists with integer values from 0-100, with >60 indicating positive comments and <60 indicating negative comments. MAX(Score) can be calculated from this column."
+        },
+        {
+          "column_name": "PostId",
+          "relevance_reason": "Represents the parent post ID for comments. According to the hint, 'If the parent id is not null, the post is the child post' - this suggests PostId is the parent ID reference needed to identify child posts.",
+          "observations": "PostId is an integer column that likely references a posts table. It's needed to establish the parent-child relationship between posts and comments."
+        },
+        {
+          "column_name": "UserDisplayName",
+          "relevance_reason": "Directly requested in the query: 'Describe the display name'. This column contains the display name of users who posted comments.",
+          "observations": "Contains text values representing user display names. This is the target column for the final answer."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "Foreign key that could link to user information in other tables. May be needed if additional user details are required beyond display name.",
+          "observations": "Integer column representing user IDs. Could be used to join with user tables if display name needs verification or additional context."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key for comments table. May be needed for uniqueness or joining operations when identifying the specific comment with highest score.",
+          "observations": "Unique identifier for each comment. Useful for precise identification when multiple comments might have the same highest score."
+        }
+      ],
+      "table_summary": "The comments table contains user comments on posts, including scores, parent post references (PostId), and user information. It directly provides the Score column for finding the highest score, the PostId for identifying parent posts of child comments, and the UserDisplayName which is the requested output. This table serves as both a filter source (for highest score) and answer source (for display name).",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postHistory table tracks revision history of posts, containing information about when posts were edited, who edited them, and what changes were made. It does NOT contain: 1) Parent ID information (critical for identifying child posts), 2) Score information (critical for finding 'highest score'), 3) Direct parent-child relationship data. While it has UserDisplayName, this is for users who made edits to posts, not necessarily for parent posts. The table lacks the fundamental components needed to answer the query about parent display names for highest-scoring child posts.",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "PostId",
+          "relevance_reason": "This column identifies the child post in the relationship. According to the hint, 'If the parent id is not null, the post is the child post.' This column represents the child post ID that we need to connect to other tables to find the highest score.",
+          "observations": "Column contains integer values representing post IDs. No exploration data available to confirm NULL status or distribution."
+        },
+        {
+          "column_name": "RelatedPostId",
+          "relevance_reason": "This column likely represents the parent post ID. The hint indicates we need to find the parent ID for child posts. This column provides the connection from child posts (PostId) to their parent posts.",
+          "observations": "Column contains integer values representing related post IDs. No exploration data available to confirm relationship patterns or NULL values."
+        },
+        {
+          "column_name": "LinkTypeId",
+          "relevance_reason": "This column may indicate the type of relationship between posts. Different link types could represent different relationship types (e.g., parent-child, duplicate, etc.). This could be used to filter specifically for parent-child relationships.",
+          "observations": "No exploration data available to determine distinct values or which values represent parent-child relationships."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key of the linking table. While not directly used in the final answer, it's needed for table identification and potential joins or filtering operations.",
+          "observations": "Unique identifier for each post link relationship. No exploration data available."
+        }
+      ],
+      "table_summary": "The postLinks table is a critical bridge table that establishes relationships between posts. It connects child posts (PostId) to their related posts (RelatedPostId), which likely includes parent posts. This table is essential for identifying which posts are children (have parent relationships) and finding their corresponding parent IDs, which is the first step in answering the query about 'the parent ID for child post with the highest score.' However, this table alone cannot answer the full query as it lacks the 'Score' column needed to determine the highest scoring post and the 'DisplayName' column needed for the final description.",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "ParentId",
+          "relevance_reason": "Identifies child posts (when NOT NULL) and provides the foreign key to link to parent posts. Essential for filtering child posts and establishing the parent-child relationship.",
+          "observations": "Column exists and contains integer values that reference parent post IDs. According to schema, when ParentId is not null, the post is a child post."
+        },
+        {
+          "column_name": "Score",
+          "relevance_reason": "Contains the numerical score used to identify the child post with the highest score (MAX(Score)). Essential for the filtering condition.",
+          "observations": "Integer column that represents post score. Will be used to find the maximum value among child posts."
+        },
+        {
+          "column_name": "OwnerDisplayName",
+          "relevance_reason": "Contains the display name of the post owner, which is the target answer (parent's display name). This is the final data needed to answer the query.",
+          "observations": "Text column containing display names. Will be retrieved from the parent post after joining."
+        },
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary key of the table, needed for the self-join operation (child.ParentId = parent.Id). Essential for connecting child posts to their parent posts.",
+          "observations": "Integer primary key that uniquely identifies each post."
+        }
+      ],
+      "table_summary": "The 'posts' table contains all necessary data to answer the query in a single table. It serves as: 1) Target table (contains OwnerDisplayName for parent posts), 2) Filtering table (contains ParentId to identify child posts and Score to find the highest value), and 3) Bridge table (can be self-joined on ParentId = Id to connect child posts to their parents). The table structure supports the complete logical flow: filter child posts (ParentId NOT NULL), find the one with highest Score, join to parent post via ParentId, and retrieve parent's OwnerDisplayName.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'tags' table contains metadata about tags used in the codebase community, including tag names, usage counts, and references to excerpt/wiki posts. It does not contain any data about posts themselves, their parent-child relationships, scores, or display names. The table is about categorizing content with tags, not about post hierarchy or scoring.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "This is the user ID that likely serves as a foreign key in a posts table. The query needs to find the parent ID for a child post, which would reference a user ID.",
+          "observations": "Based on schema, this is the primary identifier for users in the system."
+        },
+        {
+          "column_name": "DisplayName",
+          "relevance_reason": "The query explicitly asks to 'Describe the display name' - this column contains the display names of users that would be the final answer.",
+          "observations": "Contains text values representing user display names, which is the target output of the query."
+        }
+      ],
+      "table_summary": "The users table contains user information including their IDs and display names. While it doesn't contain post data directly, it's essential for resolving the query because: 1) The query asks for a display name, which is stored in this table, and 2) User IDs in this table are likely referenced as foreign keys in a posts table to identify post authors/parents. This table will be needed to join with a posts table to get the display name of the user associated with the parent ID of the highest-scoring child post.",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'votes' table tracks voting activity on posts, including vote types, creation dates, users, and bounty amounts. It contains PostId which could potentially link to posts, but it does NOT contain the critical columns needed for the query: 'ParentId' to identify child posts, 'Score' to determine the highest scoring post, or 'DisplayName' to describe the parent post. The table is about votes, not about post hierarchy, scores, or display names.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Identification - Primary key for posts, needed for self-join to connect child posts to parent posts (child.ParentId = parent.Id)"
+          },
+          {
+            "column_name": "ParentId",
+            "relevance_reason": "Filtering & Linking - Identifies child posts (when NOT NULL) and provides foreign key to parent posts. Essential for filtering child posts and establishing parent-child relationship."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Aggregation - Used to find MAX(Score) among child posts to identify highest-scoring child post. Critical for the 'highest score' requirement."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Direct Result - Contains the display name of the parent post owner, which is the final answer to 'Describe the display name of the parent ID'."
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ParentId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "comments",
+        "column": "Score",
+        "reject_reason": "Originally marked relevant, but rejected because the query specifically refers to 'child post' and 'parent ID', which in the schema context refers to posts with ParentId relationships, not comments. The posts table has both ParentId and Score columns, making it the correct table for this query."
+      },
+      {
+        "table": "comments",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because comments.PostId refers to the post being commented on, not a parent-child relationship between posts. The query requires finding parent posts for child posts, which is handled by posts.ParentId."
+      },
+      {
+        "table": "comments",
+        "column": "UserDisplayName",
+        "reject_reason": "Originally marked relevant, but rejected because this is the display name of comment authors, not post authors. The query asks for the display name of the parent post's owner, which is found in posts.OwnerDisplayName."
+      },
+      {
+        "table": "postLinks",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because postLinks establishes relationships between posts but doesn't contain the Score column needed to find the highest-scoring post. The posts table contains all necessary columns (ParentId, Score, OwnerDisplayName) in one table."
+      },
+      {
+        "table": "postLinks",
+        "column": "RelatedPostId",
+        "reject_reason": "Originally marked relevant, but rejected because while this could represent parent relationships, the posts table already has ParentId column that directly identifies parent posts. Using posts table avoids unnecessary joins and complexity."
+      },
+      {
+        "table": "users",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because the display name is already available in posts.OwnerDisplayName, eliminating the need to join with users table. The query can be answered entirely within the posts table through self-join."
+      },
+      {
+        "table": "users",
+        "column": "DisplayName",
+        "reject_reason": "Originally marked relevant, but rejected because posts.OwnerDisplayName provides the same information without requiring a join to the users table. This simplifies the query while still providing the required display name."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Primary key for posts; needed for self-join between child and parent posts"
+          },
+          {
+            "column_name": "ParentId",
+            "relevance_reason": "Filtering: identifies child posts (ParentId IS NOT NULL); Linking: foreign key to parent post's Id"
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Aggregation: needed to find MAX(Score) among child posts"
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Direct Result: final output - display name of parent post's owner"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ParentId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "posts",
+        "column": "OwnerUserId",
+        "reject_reason": "Originally kept for safety, but rejected because we have direct access to OwnerDisplayName in the posts table, making users table join unnecessary"
+      },
+      {
+        "table": "posts",
+        "column": "LastEditorDisplayName",
+        "reject_reason": "Originally marked relevant, but rejected because the query specifically asks for the parent post's owner display name, not the last editor"
+      },
+      {
+        "table": "users",
+        "column": "Id",
+        "reject_reason": "Originally kept for alternative path, but rejected because direct OwnerDisplayName in posts table eliminates need for users table"
+      },
+      {
+        "table": "users",
+        "column": "DisplayName",
+        "reject_reason": "Originally kept for alternative path, but rejected because direct OwnerDisplayName in posts table eliminates need for users table"
+      },
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally in confirmed list, but rejected because badges table is not relevant to the topic of posts and parent-child relationships"
+      },
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally in confirmed list, but rejected because comments table is not relevant to the topic of posts and parent-child relationships"
+      },
+      {
+        "table": "comments",
+        "column": "Score",
+        "reject_reason": "Originally in confirmed list, but rejected because we need post scores, not comment scores"
+      },
+      {
+        "table": "postHistory",
+        "column": "Id",
+        "reject_reason": "Originally in confirmed list, but rejected because postHistory table is not relevant to the topic of posts and parent-child relationships"
+      },
+      {
+        "table": "postLinks",
+        "column": "Id",
+        "reject_reason": "Originally in confirmed list, but rejected because postLinks table is not relevant to the topic of posts and parent-child relationships"
+      },
+      {
+        "table": "tags",
+        "column": "Id",
+        "reject_reason": "Originally in confirmed list, but rejected because tags table is not relevant to the topic of posts and parent-child relationships"
+      },
+      {
+        "table": "votes",
+        "column": "Id",
+        "reject_reason": "Originally in confirmed list, but rejected because votes table is not relevant to the topic of posts and parent-child relationships"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the set of all child post entities.\n2. From the child posts, determine the one with the maximum score value.\n3. Link that specific child post to its associated parent entity via the parent-child relationship.\n4. Retrieve the display name attribute from the linked parent entity."
+}

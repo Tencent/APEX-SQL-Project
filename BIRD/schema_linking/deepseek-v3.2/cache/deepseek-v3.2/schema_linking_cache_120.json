@@ -1,0 +1,1074 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1.  Identify the entity representing account holders and the entity representing geographical regions or the geographical region attribute directly associated with account holders.\n2.  Filter account holders to only those whose associated geographical region matches the value 'east Bohemia'.\n3.  Further filter the results to include only account holders whose relevant date (e.g., account creation or primary activity date) falls within the inclusive range of 1995 to 2000.\n4.  Link the filtered account holders to their corresponding account records to obtain the unique account identifiers.\n5.  Link the accounts to their associated statement records to establish the relationship for counting issuance events.\n6.  For each qualifying account (and thus account holder), count the number of linked statement records to determine the frequency of statement issuance.\n7.  Return the account holder identifier, the associated account identifier, and the calculated count of statements as the final output.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking database schema. It models a financial institution's core operations, including clients, accounts, account holders (dispositions), geographical districts, transactions, loans, credit cards, and payment orders. The schema centers around the 'account' entity, which links to clients (via 'disp'), geographical locations (via 'district_id'), and various financial activities (transactions, loans, orders). The 'disp' table is crucial as it defines the relationship (OWNER/USER) between clients and accounts, effectively identifying 'account holders'.",
+    "query_specific_content_analysis": "The query asks: 'From Year 1995 to 2000, who are the accounts holders from 'east Bohemia'. State the account ID the frequency of statement issuance.'\n\n**Step-by-step logic and column mapping:**\n1.  **Identify Account Holders & Geographical Filter:** The entity 'account holder' is represented by a client linked to an account via the 'disp' table where `type = 'OWNER'`. The geographical region 'east Bohemia' is stored in the `district` table column `A3` (region). To link a client/holder to a region, we must trace: `client.district_id` -> `district.district_id` -> `district.A3`. Therefore, relevant columns for this step are: `disp.client_id`, `disp.type`, `client.district_id`, `district.district_id`, `district.A3`.\n2.  **Apply Date Filter (1995-2000):** The query specifies 'From Year 1995 to 2000'. This likely refers to the account's activity period. The most direct temporal anchor for an account is its creation date: `account.date`. We must filter accounts where the year part of `account.date` is between 1995 and 2000 inclusive. The column `account.date` is critical for this filter.\n3.  **Obtain Account ID:** For each filtered account holder, we need the associated `account.account_id`. This comes from the `disp.account_id` column for the owner relationship.\n4.  **Calculate 'Frequency of Statement Issuance':** 'Statement issuance' is not a direct table. However, in banking contexts, statements are often generated from transaction histories. The `trans` (transaction) table records all account activities. A statement frequency could be derived by counting transactions per account over the relevant period. The `trans.date` column would be used to ensure transactions fall within the 1995-2000 window. The `trans.account_id` links transactions to accounts. The count of distinct `trans.trans_id` (or rows) per `account_id` would represent the 'frequency'. Relevant columns: `trans.account_id`, `trans.date`, `trans.trans_id`.\n5.  **Final Output Columns:** The final answer requires: a) Account Holder identifier (`client.client_id` or potentially client name, though not present), b) Account ID (`account.account_id`), c) Frequency count (derived from `trans` table).\n\n**Key Tables & Columns:**\n- **`financial.disp`**: Core for linking clients to accounts and identifying owners (`type`). Columns: `disp_id`, `client_id`, `account_id`, `type`.\n- **`financial.client`**: Represents the account holder (person). Columns: `client_id`, `district_id` (links to location).\n- **`financial.district`**: Contains the region filter (`A3 = 'east Bohemia'`). Columns: `district_id`, `A3` (region).\n- **`financial.account`**: Provides the account ID and the primary date for filtering (1995-2000). Columns: `account_id`, `date`, `district_id` (alternative path to region, but holder's location is via client).\n- **`financial.trans`**: Source for calculating statement issuance frequency. Columns: `trans_id`, `account_id`, `date`.\n- **Potential Linking/Filtering Columns:** All `*_id` columns (`district_id`, `client_id`, `account_id`) are essential join keys. The `date` columns in `account` and `trans` are essential for temporal filtering.",
+    "table_functions": {
+      "financial.disp": "Acts as the **BRIDGE and FILTERING TABLE**. It is the central table that connects clients (holders) to accounts. Its `type` column (with value 'OWNER') is essential to filter for account holders, not just users. It connects Entity `client` and Entity `account` via `client_id` and `account_id`.",
+      "financial.client": "Acts as a **FILTERING and TARGET TABLE**. It represents the 'account holder' entity. Its `district_id` column is needed to link the holder to a geographical district for the 'east Bohemia' filter. The `client_id` is a key identifier for the final output.",
+      "financial.district": "Acts as a **FILTERING TABLE**. It contains the region column `A3` which must be filtered for the value 'east Bohemia'. Its `district_id` is a join key to the `client` table.",
+      "financial.account": "Acts as a **FILTERING and TARGET TABLE**. Its `date` column is the primary source for applying the '1995 to 2000' year filter. Its `account_id` is a core target column for the final output and a key for joining to `disp` and `trans`.",
+      "financial.trans": "Acts as the **TARGET TABLE for calculation**. It does not contain a 'statement' column, but its records (transactions) are the logical source for deriving statement issuance frequency. Counting its rows (`trans_id`) grouped by `account_id` (filtered by `trans.date`) provides the 'frequency' metric. Its `account_id` and `date` columns are essential.",
+      "financial.card": "**IRRELEVANT** to this query. The topic is account holders and statement frequency, not credit cards.",
+      "financial.loan": "**IRRELEVANT** to this query. The topic is account holders and statement frequency, not loans.",
+      "financial.order": "**IRRELEVANT** to this query. The topic is account holders and statement frequency, not payment orders."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is a core target column for the final output as requested in the query ('State the account ID'). It also serves as a key for joining to other tables like 'disp' to identify account holders.",
+          "observations": "Primary key for accounts, likely used to join with disp table to find account holders"
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "This column is the primary source for applying the 'From Year 1995 to 2000' filter specified in the query. It contains creation dates of accounts.",
+          "observations": "Date column in YYMMDD format, will be used to filter accounts created between 1995-2000"
+        },
+        {
+          "column_name": "frequency",
+          "relevance_reason": "This column directly provides the 'frequency of statement issuance' requested in the query output. It contains values like POPLATEK MESICNE, POPLATEK TYDNE, and POPLATEK PO OBRATU.",
+          "observations": "Contains statement frequency values that match the query requirement"
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This column may be relevant for filtering accounts from 'east Bohemia' if district information can be linked to geographic regions. It's a foreign key that likely connects to a district/region table.",
+          "observations": "Foreign key that could potentially link to geographic region information including 'east Bohemia'"
+        }
+      ],
+      "table_summary": "The 'account' table is highly relevant as it serves as both a FILTERING and TARGET TABLE. It contains the date column for filtering accounts from 1995-2000, the account_id for identifying specific accounts and joining to find account holders, and the frequency column for the statement issuance frequency requested in the output. While it doesn't directly contain account holder names or 'east Bohemia' location data, it provides the essential account-level information and foreign keys (district_id) needed to join with other tables to complete the query.",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'card' table contains information about credit cards (junior/classic/gold types) with issuance dates and disposition IDs. It does not contain any account holder information, account IDs, statement frequency data, or geographic location data related to 'east Bohemia'. The table is purely about credit card issuance and management, not account ownership or statement issuance.",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "This is the primary identifier for account holders. The query asks 'who are the accounts holders' and requires identifying specific clients. This column uniquely identifies each client/account holder.",
+          "observations": "Based on schema description, client_id is a unique number that identifies a client. Should be used to link to account information in other tables."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This column is needed to filter account holders from 'east Bohemia'. The query requires geographical filtering by region, and district_id likely represents the district/region where the client is located.",
+          "observations": "Schema describes this as 'the location of branch column' representing the location of the branch. This is the key column for implementing the 'east Bohemia' filter."
+        },
+        {
+          "column_name": "gender",
+          "relevance_reason": "This column provides demographic information about account holders. While not directly required for filtering or identification, it helps characterize 'who' the account holders are.",
+          "observations": "Contains gender values (F or M) for each client, providing descriptive information about account holders."
+        },
+        {
+          "column_name": "birth_date",
+          "relevance_reason": "This column could be relevant for determining if clients were active/eligible during the 1995-2000 timeframe. Age might be a factor in account ownership during that period.",
+          "observations": "Contains date of birth for each client, which could be used to calculate age during the 1995-2000 period."
+        }
+      ],
+      "table_summary": "The 'client' table represents account holders (clients) in the financial system. It contains unique client identifiers (client_id) and geographical information (district_id) needed to filter clients from 'east Bohemia'. This table serves as the primary source for identifying account holders and provides the necessary filtering mechanism via district_id to select only those from the specified region.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "Primary key for unique identification of disposition records. May be needed for counting or joining operations.",
+          "observations": "Unique identifier for each row in the disposition table."
+        },
+        {
+          "column_name": "client_id",
+          "relevance_reason": "Foreign key to client table. Essential for identifying account holders (clients) and linking to client information like location (east Bohemia).",
+          "observations": "Connects to client table to get client details including location information."
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Foreign key to account table. Essential for identifying accounts and linking to account information including statement issuance frequency.",
+          "observations": "Connects to account table to get account details including statement frequency."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Critical for filtering account holders (type = 'OWNER'). The query specifically asks for account holders, not just users or disponients.",
+          "observations": "Contains values 'OWNER', 'USER', and 'DISPONENT'. 'OWNER' identifies actual account holders."
+        }
+      ],
+      "table_summary": "The 'disp' table is a BRIDGE and FILTERING table that connects clients to accounts. It contains the essential foreign keys (client_id, account_id) needed to link client information (including location for 'east Bohemia' filtering) with account information (including statement issuance frequency). Most importantly, its 'type' column with value 'OWNER' is critical for identifying actual account holders as specified in the query. This table serves as the central junction for answering the question about account holders from a specific region during a specific time period.",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This is the primary key that serves as a foreign key to join with the client table. The query requires finding account holders from 'east Bohemia', which means we need to filter clients by their district, then find their accounts. This column provides the necessary bridge between location filtering and account holder identification.",
+          "observations": "district_id appears to be a unique identifier for districts based on exploration results showing it's likely a primary key."
+        },
+        {
+          "column_name": "A3",
+          "relevance_reason": "This column contains region information and specifically includes the value 'east Bohemia' which is required for filtering in the query. We need to filter for accounts from this specific region.",
+          "observations": "Based on the schema description, A3 contains region values including 'east Bohemia' as one of the possible values."
+        },
+        {
+          "column_name": "A2",
+          "relevance_reason": "This column contains district names which could be useful for verification or display purposes when identifying account holders from specific districts within 'east Bohemia'.",
+          "observations": "Contains district names like 'Ceska Lipa', 'Louny', 'Znojmo' according to schema description."
+        },
+        {
+          "column_name": "A12",
+          "relevance_reason": "This column contains unemployment rate data for 1995, which falls within the query's timeframe of 1995-2000. While not directly answering the account holder question, it provides temporal context relevant to the period mentioned.",
+          "observations": "Contains unemployment rate percentage data for 1995 as described in the schema."
+        },
+        {
+          "column_name": "A13",
+          "relevance_reason": "This column contains unemployment rate data for 1996, which falls within the query's timeframe of 1995-2000. Provides additional temporal context for the specified period.",
+          "observations": "Contains unemployment rate percentage data for 1996 as described in the schema."
+        },
+        {
+          "column_name": "A15",
+          "relevance_reason": "This column contains crime data for 1995, which falls within the query's timeframe. While not directly related to accounts, it provides demographic/economic context for the period.",
+          "observations": "Contains number of committed crimes in 1995 as described in the schema."
+        },
+        {
+          "column_name": "A16",
+          "relevance_reason": "This column contains crime data for 1996, which falls within the query's timeframe. Provides additional temporal context for the specified period.",
+          "observations": "Contains number of committed crimes in 1996 as described in the schema."
+        }
+      ],
+      "table_summary": "The 'district' table serves as a FILTERING TABLE and BRIDGE TABLE in the context of this query. It contains region information (A3) that allows filtering for 'east Bohemia', and district_id which serves as a foreign key to link to client/account tables. While it doesn't directly contain account holder information, it provides the necessary geographic filtering and joining mechanism to identify accounts from the specified region during the 1995-2000 timeframe.",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'loan' table contains information about loans including loan details, amounts, durations, payments, and statuses. It has an account_id that links to accounts, but it lacks: 1) Account holder names or personal information, 2) Geographic/location data (like 'east Bohemia'), 3) Statement issuance frequency data, 4) Direct account holder details. While it contains account_id and date columns that could theoretically be used as join keys or for temporal filtering, the table does not contain the core information needed to answer the query about account holders from a specific region and their statement frequency.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'order' table contains payment transaction records with details about money transfers between accounts, including order IDs, account IDs, recipient banks and accounts, payment amounts, and payment purposes. It does not contain account holder information, statement issuance data, geographic location details like 'east Bohemia', or temporal data for filtering by years 1995-2000.",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Essential for identifying accounts and linking to account holder information. The query asks for 'who are the accounts holders' and 'State the account ID', so this column is critical for both identifying accounts and potentially joining to other tables that contain account holder details.",
+          "observations": "Column exists and contains non-NULL values based on schema description. Exploration would confirm data quality."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Required for filtering transactions between 1995 and 2000 as specified in the query. The frequency of statement issuance must be calculated within this date range.",
+          "observations": "Column exists with DATE type. Exploration would confirm if data exists for 1995-2000 range."
+        },
+        {
+          "column_name": "trans_id",
+          "relevance_reason": "Provides unique transaction identifiers that can be counted to determine statement issuance frequency. Each transaction could represent a statement event or contribute to frequency calculation.",
+          "observations": "Column exists as a unique identifier for transactions. Exploration would confirm if it's suitable for counting."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "May help identify statement-related transactions. Values 'PRIJEM' (credit) and 'VYDAJ' (withdrawal) could indicate different types of financial activities that might relate to statement issuance.",
+          "observations": "Contains transaction type codes. Exploration would show distinct values and their meanings."
+        },
+        {
+          "column_name": "operation",
+          "relevance_reason": "Could indicate statement-related operations. Modes like 'VYBER KARTOU' (credit card withdrawal) or 'VKLAD' (credit in cash) might correlate with statement generation events.",
+          "observations": "Contains transaction operation descriptions. Exploration would reveal available operation types."
+        },
+        {
+          "column_name": "k_symbol",
+          "relevance_reason": "Transaction characterization might include statement-related codes. Values like 'POJISTNE' (insurance) or 'SLUZBY' (payment for statement) could be relevant to statement issuance.",
+          "observations": "Contains transaction characterization codes. Exploration would show available symbols and their meanings."
+        },
+        {
+          "column_name": "bank",
+          "relevance_reason": "Potentially contains region information that could help identify 'east Bohemia' accounts. Bank codes might correspond to geographic regions.",
+          "observations": "Contains bank codes. Exploration would show if any codes correspond to 'east Bohemia' region."
+        }
+      ],
+      "table_summary": "The 'trans' table contains transaction records with account identifiers, dates, and transaction details. While it doesn't directly contain account holder names or explicit 'statement' columns, it provides the essential account_id for linking to account holder information and transaction data for calculating statement issuance frequency between 1995-2000. The table serves as a bridge/calculation table that can be joined with account holder tables and used to derive frequency metrics through transaction counting.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Primary key - explicitly requested in output ('State the account ID')"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Account creation date - essential for filtering 1995-2000 timeframe"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Directly provides 'frequency of statement issuance' as requested in output"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Primary identifier for account holders - needed to identify 'who'"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Foreign key to district table - needed for 'east Bohemia' filtering"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Foreign key to client table - needed to identify account holders"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account table - needed to link accounts to holders"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Critical for filtering account holders (type = 'OWNER') as specified in query"
+          }
+        ]
+      },
+      "district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Primary key for joining with client table"
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Region column - essential for filtering 'east Bohemia'"
+          }
+        ]
+      },
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Primary key - can be counted to determine statement frequency"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account table - needed for linking transactions to accounts"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Transaction date - needed for filtering 1995-2000 timeframe for frequency calculation"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "account",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but rejected because the geographic filtering for 'east Bohemia' is done through client.district_id → district.district_id path, not through account.district_id"
+      },
+      {
+        "table": "client",
+        "column": "gender",
+        "reject_reason": "Originally marked relevant, but rejected because the query asks 'who are the accounts holders' which requires identification (client_id) but not demographic characteristics"
+      },
+      {
+        "table": "client",
+        "column": "birth_date",
+        "reject_reason": "Originally marked relevant, but rejected because the query's timeframe filter is based on account creation date, not client birth date"
+      },
+      {
+        "table": "district",
+        "column": "A2",
+        "reject_reason": "Originally marked relevant, but rejected because the query only requires filtering by region (A3), not displaying district names"
+      },
+      {
+        "table": "district",
+        "column": "A12",
+        "reject_reason": "Originally marked relevant, but rejected because unemployment rate data is not needed for identifying account holders or calculating statement frequency"
+      },
+      {
+        "table": "district",
+        "column": "A13",
+        "reject_reason": "Originally marked relevant, but rejected because unemployment rate data is not needed for identifying account holders or calculating statement frequency"
+      },
+      {
+        "table": "district",
+        "column": "A15",
+        "reject_reason": "Originally marked relevant, but rejected because crime data is not needed for identifying account holders or calculating statement frequency"
+      },
+      {
+        "table": "district",
+        "column": "A16",
+        "reject_reason": "Originally marked relevant, but rejected because crime data is not needed for identifying account holders or calculating statement frequency"
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because statement frequency calculation uses all transactions, not filtered by transaction type"
+      },
+      {
+        "table": "trans",
+        "column": "operation",
+        "reject_reason": "Originally marked relevant, but rejected because statement frequency calculation uses all transactions, not filtered by operation type"
+      },
+      {
+        "table": "trans",
+        "column": "k_symbol",
+        "reject_reason": "Originally marked relevant, but rejected because statement frequency calculation uses all transactions, not filtered by transaction characterization"
+      },
+      {
+        "table": "trans",
+        "column": "bank",
+        "reject_reason": "Originally marked relevant, but rejected because geographic filtering is done through district.A3, not through transaction bank codes"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification - Primary key for disp table"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Foreign key to client table (account holder)"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - Must be 'OWNER' to identify account holders"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification - Primary key for client table (account holder)"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking - Foreign key to district table for geographical filtering"
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Potential identification - Could help distinguish account holders"
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Potential identification - Could help distinguish account holders"
+          }
+        ]
+      },
+      "district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Identification - Primary key for district table"
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Potential identification - District name could help verify 'east Bohemia'"
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Filtering - Must be 'east Bohemia' for geographical filtering"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification - Primary key for account table and direct result"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering - Year must be between 1995-2000"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Alternative linking - Could provide alternative path to district"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Potential alternative - Might relate to statement frequency"
+          }
+        ]
+      },
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Identification - Primary key for counting transactions (statement frequency)"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering - Transaction date for frequency calculation within 1995-2000"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Potential filtering - Transaction type might affect statement issuance"
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Potential filtering - Operation mode might affect statement issuance"
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Potential filtering - Transaction characterization might affect statement issuance"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A2",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because card information is irrelevant to account holders and statement frequency"
+      },
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because loan data is irrelevant to account holders and statement frequency"
+      },
+      {
+        "table": "loan",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because loan data is irrelevant to account holders and statement frequency"
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because order data is irrelevant to account holders and statement frequency"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Primary key for disp table"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Foreign key to client table (links account holder)"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account table (links account)"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - must be 'OWNER' to identify account holders"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Primary key - identifies account holder"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Foreign key to district table (links to geographical region)"
+          }
+        ]
+      },
+      "district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Primary key - joins to client.district_id"
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Filtering - region must be 'east Bohemia'"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Primary key - requested in output"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering - year must be between 1995 and 2000"
+          }
+        ]
+      },
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Primary key - used for counting statement frequency"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account table (links transactions to accounts)"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering - ensure transactions fall within 1995-2000 period"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A3",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "account",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but rejected because geographical filtering is done through client->district path, not account->district. Account district might represent bank location, not holder location."
+      },
+      {
+        "table": "account",
+        "column": "frequency",
+        "reject_reason": "Originally marked relevant, but rejected because 'frequency' in account table likely refers to account statement frequency (e.g., monthly, weekly), not the count of statements issued. The query asks for 'frequency of statement issuance' which implies counting actual statements/transactions."
+      },
+      {
+        "table": "client",
+        "column": "birth_date",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for identification, filtering, or output. The query asks 'who are the account holders' but only requires account ID and frequency, not personal details."
+      },
+      {
+        "table": "client",
+        "column": "gender",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for identification, filtering, or output. Gender is irrelevant to the query requirements."
+      },
+      {
+        "table": "district",
+        "column": "A2",
+        "reject_reason": "Originally marked relevant, but rejected because only A3 (region) is needed for 'east Bohemia' filtering. A2 appears to be district name, not relevant to region filtering."
+      },
+      {
+        "table": "card",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant, but rejected because card table is irrelevant to account holders and statement frequency. Topic is accounts, not credit cards."
+      },
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because card table is irrelevant to account holders and statement frequency. Topic is accounts, not credit cards."
+      },
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because loan table is irrelevant to account holders and statement frequency. Topic is accounts, not loans."
+      },
+      {
+        "table": "loan",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but rejected because loan table is irrelevant to account holders and statement frequency. Topic is accounts, not loans."
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because order table is irrelevant to account holders and statement frequency. Topic is accounts, not payment orders."
+      },
+      {
+        "table": "order",
+        "column": "k_symbol",
+        "reject_reason": "Originally marked relevant, but rejected because order table is irrelevant to account holders and statement frequency. Topic is accounts, not payment orders."
+      },
+      {
+        "table": "trans",
+        "column": "k_symbol",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for counting statement frequency. Only transaction count matters, not transaction type/symbol."
+      },
+      {
+        "table": "trans",
+        "column": "operation",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for counting statement frequency. Only transaction count matters, not operation type."
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but rejected because not needed for counting statement frequency. Only transaction count matters, not transaction type."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1.  Identify the entity representing account holders and the entity representing geographical regions or the geographical region attribute directly associated with account holders.\n2.  Filter account holders to only those whose associated geographical region matches the value 'east Bohemia'.\n3.  Further filter the results to include only account holders whose relevant date (e.g., account creation or primary activity date) falls within the inclusive range of 1995 to 2000.\n4.  Link the filtered account holders to their corresponding account records to obtain the unique account identifiers.\n5.  Link the accounts to their associated statement records to establish the relationship for counting issuance events.\n6.  For each qualifying account (and thus account holder), count the number of linked statement records to determine the frequency of statement issuance.\n7.  Return the account holder identifier, the associated account identifier, and the calculated count of statements as the final output."
+}

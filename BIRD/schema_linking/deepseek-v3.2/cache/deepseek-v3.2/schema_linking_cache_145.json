@@ -1,0 +1,786 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1.  Identify the set of all financial transactions.\n2.  Filter the transactions to include only those that occurred in the year 1998.\n3.  Further filter the transactions to include only those of the 'credit card' type.\n4.  Calculate the average transaction amount from the filtered set of 1998 credit card transactions.\n5.  From the filtered set of 1998 credit card transactions, select only those transactions where the amount is less than the average calculated in step 4.\n6.  Link (join) the qualifying transactions from step 5 to their associated account holders.\n7.  Extract the unique identification numbers for these account holders.\n8.  Return the final list of unique account holder identification numbers.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking/financial database schema. It models a banking system with core entities: Clients, Accounts, Dispositions (linking clients to accounts), Credit Cards, Loans, Orders (standing orders), and Transactions. The system tracks client demographics, account details, financial products (cards, loans), and all monetary movements (transactions and orders). Geographic data is stored via the District table, linked to clients and accounts.",
+    "query_specific_content_analysis": "The query seeks to identify account holders (via their identification numbers) who performed credit card transactions in 1998 with amounts below the average for such transactions in that year.\n\n1.  **Target Column**: The final answer requires 'account holder identification numbers'. The most direct identifier for an account holder is `client.client_id`. However, the link from transactions to clients requires joining through `account` and `disp` tables. The `disp` table's `type` column distinguishes 'OWNER' from 'USER', which may be relevant for identifying the primary account holder.\n2.  **Transaction Filtering**: The core data resides in the `financial.trans` table.\n    - **Year Filter**: Use `trans.date` to filter for the year 1998.\n    - **Transaction Type Filter**: Use `trans.operation` = 'VYBER KARTOU' (credit card withdrawal) as per the hint.\n    - **Amount Calculation & Filter**: Use `trans.amount` to calculate the average and filter for transactions 'less than the average'.\n3.  **Joining Logic**: To connect a transaction to an account holder (client), we must:\n    a.  Link `trans.account_id` -> `account.account_id`.\n    b.  Link `account.account_id` -> `disp.account_id`.\n    c.  Link `disp.client_id` -> `client.client_id`.\n    The `disp` table is a critical bridge, connecting accounts to clients. Its `type` column may be used to filter for primary account holders ('OWNER').\n4.  **Potential Columns for Entity Identification & Filtering**:\n    - **Client ID**: `client.client_id` (target), `disp.client_id` (bridge).\n    - **Account ID**: `trans.account_id` (filter/link), `account.account_id` (bridge), `disp.account_id` (bridge), `loan.account_id`, `order.account_id` (irrelevant for this query).\n    - **Transaction Details**: `trans.trans_id` (unique ID), `trans.date`, `trans.operation`, `trans.amount`.\n    - **Disposition Type**: `disp.type` ('OWNER', 'USER', 'DISPONENT') - potentially relevant for defining 'account holder'.\n    - **Credit Card Link**: The `card` table is linked via `card.disp_id` -> `disp.disp_id`. While the query is about credit card *transactions* (recorded in `trans.operation`), not the card product itself, the `card` table could be a potential filter path but is not strictly necessary given the `trans.operation` column directly identifies the transaction type.",
+    "table_functions": {
+      "financial.trans": "**Primary Filtering & Calculation Table**. Contains all transaction records. Columns `date`, `operation`, and `amount` are used to filter for 1998 credit card transactions and calculate the average amount. `account_id` is the key to link to the account holder.",
+      "financial.account": "**Bridge Table**. Connects transactions (`trans.account_id`) to dispositions (`disp.account_id`). Its other attributes (frequency, creation date) are not directly relevant to this query.",
+      "financial.disp": "**Critical Bridge & Potential Filtering Table**. Connects accounts to clients. It is the essential table to move from an `account_id` (from transaction) to a `client_id` (the target answer). Its `type` column may be used to filter for primary account holders ('OWNER').",
+      "financial.client": "**Target Table**. Contains the `client_id`, which is the 'account holder identification number' requested in the final answer.",
+      "financial.card": "**Potential Filtering/Bridge Table**. Linked to dispositions via `disp_id`. While the query's 'credit card' condition is fully satisfied by `trans.operation = 'VYBER KARTOU'`, this table could theoretically serve as an alternative filter path (e.g., join to `disp` to ensure a card exists). Its columns (`type`, `issued`) are not needed for the core logic.",
+      "financial.district": "**Irrelevant Table**. Contains geographic data not required for this transaction-based query.",
+      "financial.loan": "**Irrelevant Table**. Contains loan data, not related to credit card transactions.",
+      "financial.order": "**Irrelevant Table**. Contains standing order data, not related to credit card transactions."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the primary key that connects to both the 'trans' table (for transactions) and 'disp' table (for account holders). The query requires finding account holders who have specific transactions, so we need to join from transactions → account → dispositions to get account holder IDs.",
+          "observations": "From exploration: account_id appears to be unique (one row per account), making it a reliable join key."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "The query specifies 'in 1998', which could refer to transaction dates OR account creation dates. While transactions likely have their own date column, the account creation date might be relevant for filtering or context.",
+          "observations": "From exploration: The table contains date values in YYMMDD format, and there are accounts created in 1998."
+        }
+      ],
+      "table_summary": "The 'account' table serves as a critical bridge table in the financial database. It contains the master list of accounts with their creation dates and frequency settings. For this query, it's essential because it connects transaction data (which contains credit card operations and amounts) to disposition data (which contains account holder identification numbers). Without this table, we cannot link specific transactions to their corresponding account holders.",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "card_id",
+          "relevance_reason": "Primary key for credit cards. Could be used to identify specific credit cards in transactions, though the query uses operation type 'VYBER KARTOU' instead.",
+          "observations": "Unique identifier for credit cards in the system."
+        },
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "Foreign key linking to disposition table, which connects to account holders. This is CRITICAL as a bridge to get from credit cards to account holder identification numbers.",
+          "observations": "Links cards to dispositions (account relationships)."
+        },
+        {
+          "column_name": "issued",
+          "relevance_reason": "Date column that could potentially filter cards issued in 1998, though the query's 'in 1998' likely refers to transaction dates, not card issue dates.",
+          "observations": "Contains card issuance dates; some cards were issued in 1998."
+        }
+      ],
+      "table_summary": "The 'card' table contains information about credit cards and links them to dispositions via disp_id. While the query's credit card condition is primarily handled by transaction operation type ('VYBER KARTOU'), this table serves as a potential alternative bridge path from transactions to account holders. The disp_id column is particularly important as it connects credit cards to the disposition table, which then links to account holders. The table's relevance is primarily as a bridge/verification table rather than a direct source of filtering or calculation data.",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "This is the 'account holder identification number' explicitly requested in the user question. The query asks 'Who are the account holder identification numbers...' and this column contains those identifiers.",
+          "observations": "Based on schema description, client_id is a unique number that identifies a client. It's the primary key for account holders and will be essential for joining with transaction tables."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This is a foreign key that may link to other tables containing transaction data or branch information. While not directly mentioned in the query, it could be part of the data model connecting clients to their accounts or transactions.",
+          "observations": "Schema indicates this represents 'location of branch' and is an integer. Could potentially link to transaction or account tables."
+        },
+        {
+          "column_name": "gender",
+          "relevance_reason": "While not directly relevant to the transaction filtering logic, it's an attribute of account holders that might be needed if the query requires additional client information.",
+          "observations": "Contains gender values (F or M) for clients."
+        },
+        {
+          "column_name": "birth_date",
+          "relevance_reason": "Could potentially be used for age-based filtering or verification, though not directly mentioned in the query. Might be relevant if the query needs to consider client demographics.",
+          "observations": "Contains client birth dates in DATE format."
+        }
+      ],
+      "table_summary": "The 'client' table contains the core identification data for account holders (clients) in the financial system. It provides the client_id which is exactly what the user is asking for ('account holder identification numbers'). This table will serve as the primary source for the answer and will need to be joined with transaction tables to filter for credit card transactions in 1998 with amounts below average.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This column is essential for connecting transaction data to account holder information. The query requires identifying account holders based on credit card transactions, so we need to link transactions (which likely reference account_id) to account holders through this table.",
+          "observations": "Based on schema description, this is an integer column representing account id numbers. It serves as a foreign key to connect with transaction tables."
+        },
+        {
+          "column_name": "client_id",
+          "relevance_reason": "This is the TARGET ANSWER column. The query asks 'Who are the account holder identification numbers' - client_id represents the identification numbers of account holders (clients). This is the final output we need to return.",
+          "observations": "Based on schema description, this is an integer column representing client id numbers. This directly provides the account holder identification numbers requested in the query."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "This column may be needed to filter for primary account holders. The query asks about 'account holder identification numbers' - we may need to filter for 'OWNER' type dispositions to ensure we're getting the primary account holder rather than secondary users or disponents.",
+          "observations": "Based on schema description, contains values 'OWNER', 'USER', and 'DISPONENT'. This allows filtering for primary account holders if needed."
+        },
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "This is a unique identifier for each disposition record. While not directly used in filtering or joining for this specific query, it's important for understanding table granularity and ensuring we can properly identify unique relationships between clients and accounts.",
+          "observations": "Based on schema description, this is a unique identifier for each row in the disposition table."
+        }
+      ],
+      "table_summary": "The 'disp' table is a CRITICAL BRIDGE TABLE that connects accounts to clients. It contains the essential link between transaction data (via account_id) and the target answer (client_id). The table represents disposition relationships between clients and accounts, with different types (OWNER, USER, DISPONENT) indicating the nature of the relationship. For the query about account holders with specific credit card transactions, this table is necessary to translate from account-level transaction data to client-level identification numbers.",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'district' table is a geographic/demographic dimension table that stores information about bank districts, including district names, regions, population statistics, economic indicators (salaries, unemployment rates), and crime statistics from 1995-1996. It does not contain any account holder information, transaction records, or financial operation data needed to answer the query about credit card transactions in 1998.",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'loan' table contains data about bank loans, including loan approvals, amounts, durations, payments, and repayment statuses. It tracks loan transactions, not credit card transactions. While it contains 'account_id' which could potentially link to account holders, and has date information that includes 1998, the fundamental topic mismatch (loans vs. credit cards) makes this table irrelevant for answering a query specifically about credit card transactions.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'order' table contains standing order/transfer data with payment characterizations (insurance, household, leasing, loan payments) but lacks critical elements needed for the query: 1) No credit card transaction indicators (k_symbol values don't include 'VYBER KARTOU' or credit card references), 2) No temporal data for filtering by 1998, 3) No operation type column to identify credit card withdrawals. While it has account_id and amount columns, these alone are insufficient without the ability to filter for credit card transactions in 1998.",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the account holder identification number that directly answers the user question 'Who are the account holder identification numbers'. It serves as the primary key to identify unique account holders.",
+          "observations": "Based on schema description, this is the unique identifier of the account associated with each transaction. It's the key column needed to answer the question."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Required to filter transactions to the year 1998 as specified in the user question 'in 1998'.",
+          "observations": "DATE type column that contains transaction dates. Can be filtered using strftime('%Y', date) = '1998' to get 1998 transactions."
+        },
+        {
+          "column_name": "operation",
+          "relevance_reason": "Required to identify credit card transactions. The hint indicates 'VYBER KARTOU' refers to credit card withdrawal, which matches the user question's 'transactions on the credit card'.",
+          "observations": "Contains transaction modes including 'VYBER KARTOU' (credit card withdrawal) as specified in the hint."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "Required to calculate the average transaction amount and filter transactions where 'amount is less than the average' as specified in the user question.",
+          "observations": "Integer column representing transaction amounts in USD. Needed for both calculating average and filtering by amount comparison."
+        },
+        {
+          "column_name": "trans_id",
+          "relevance_reason": "Unique transaction identifier that helps ensure proper counting and distinct identification of transactions. May be needed for accurate aggregation.",
+          "observations": "Primary key for the transaction table, ensures each transaction is uniquely identified."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "May provide additional context about transaction types (credit/withdrawal) that could be relevant for understanding credit card transactions.",
+          "observations": "Contains values 'PRIJEM' (credit) and 'VYDAJ' (withdrawal). Credit card withdrawals would typically be 'VYDAJ' type."
+        },
+        {
+          "column_name": "balance",
+          "relevance_reason": "Could provide context about account status or be used for additional filtering if needed, though not explicitly required by the query.",
+          "observations": "Balance after transaction in USD. Not directly required but could provide useful context."
+        }
+      ],
+      "table_summary": "The 'trans' table is the primary transaction table containing all financial transaction records. It directly contains all the necessary data to answer the user question: account holder IDs (account_id), transaction dates (date), transaction types including credit card operations (operation), and transaction amounts (amount). This table can be used to filter 1998 credit card transactions, calculate the average amount, and identify account holders with transactions below that average.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Identification - Primary key for transactions, ensures unique identification of each transaction record."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to connect transactions to accounts (and ultimately to account holders)."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering - Required to filter transactions to the year 1998 as specified in the query."
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Filtering - Required to identify credit card transactions ('VYBER KARTOU' as per hint)."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation & Filtering - Required to calculate average transaction amount and filter transactions 'less than the average'."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Potential Filtering - Could provide additional context about transaction types (credit/withdrawal) for credit card transactions."
+          },
+          {
+            "column_name": "balance",
+            "relevance_reason": "Potential Context - Could provide useful context about account status, though not explicitly required."
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Primary key that connects transactions to dispositions. Essential bridge in the join path."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Potential Filtering - Account creation date could be relevant for additional filtering context in 1998."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Potential Context - Account attribute that might be relevant for understanding account holder relationships."
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification - Primary key for dispositions, ensures unique identification of each client-account relationship."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Direct Result & Linking - The target 'account holder identification number' requested in the query output. Also links to client table."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key that connects dispositions to accounts (and thus to transactions)."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - May be needed to filter for primary account holders ('OWNER') versus secondary users."
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Direct Result - The 'account holder identification number' explicitly requested in the final answer."
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Potential Context - Client attribute that might be relevant for additional filtering or analysis."
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Potential Filtering - Could be used for age-based filtering or demographic analysis."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Potential Linking - Foreign key that might connect to other tables for additional context."
+          }
+        ]
+      },
+      "card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Identification - Primary key for credit cards, ensures unique identification of each card."
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Linking - Foreign key that connects credit cards to dispositions (and thus to account holders)."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Potential Filtering - Credit card type (junior/classic/gold) could be relevant for additional filtering."
+          },
+          {
+            "column_name": "issued",
+            "relevance_reason": "Potential Filtering - Card issue date could be relevant for filtering cards issued in 1998."
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "issued",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "balance",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [],
+    "exploration_queries": [
+      "SELECT COUNT(DISTINCT t.account_id) FROM trans t WHERE strftime('%Y', t.date) = '1998' AND t.operation = 'VYBER KARTOU'",
+      "SELECT d.type, COUNT(*) FROM disp d GROUP BY d.type",
+      "SELECT COUNT(*) FROM card c WHERE strftime('%Y', c.issued) = '1998'",
+      "SELECT t.account_id, t.amount FROM trans t JOIN account a ON t.account_id = a.account_id JOIN disp d ON a.account_id = d.account_id JOIN client c ON d.client_id = c.client_id WHERE strftime('%Y', t.date) = '1998' AND t.operation = 'VYBER KARTOU' LIMIT 10"
+    ],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Primary key for transactions"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to link to account holder"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filter for year 1998"
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Filter for 'VYBER KARTOU' (credit card withdrawal)"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Calculate average and filter transactions below average"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Primary key, bridge between trans and disp"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Primary key"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Foreign key to client (target identification)"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Potential filter for 'OWNER' vs 'USER' (account holder definition)"
+          }
+        ]
+      },
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Target output - account holder identification numbers"
+          }
+        ]
+      },
+      "card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Primary key"
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Foreign key to disp - alternative path to verify credit card link"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "trans",
+        "column": "balance",
+        "reject_reason": "Originally marked relevant, but not needed for filtering or calculations related to transaction amounts below average"
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but transaction type is already determined by 'operation' column"
+      },
+      {
+        "table": "account",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but not needed for filtering transactions in 1998"
+      },
+      {
+        "table": "account",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but geographic data not required for transaction-based query"
+      },
+      {
+        "table": "account",
+        "column": "frequency",
+        "reject_reason": "Originally marked relevant, but account frequency not relevant to credit card transactions"
+      },
+      {
+        "table": "card",
+        "column": "issued",
+        "reject_reason": "Originally marked relevant, but card issue date not needed for 1998 transaction filtering"
+      },
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but card type not needed when transaction type is already filtered by 'operation'"
+      },
+      {
+        "table": "client",
+        "column": "birth_date",
+        "reject_reason": "Originally marked relevant, but client demographics not required for identification"
+      },
+      {
+        "table": "client",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but geographic data not required for transaction-based query"
+      },
+      {
+        "table": "client",
+        "column": "gender",
+        "reject_reason": "Originally marked relevant, but client demographics not required for identification"
+      },
+      {
+        "table": "district",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but district table is completely irrelevant to transaction query"
+      },
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but loan data unrelated to credit card transactions"
+      },
+      {
+        "table": "loan",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but loan amounts unrelated to credit card transactions"
+      },
+      {
+        "table": "loan",
+        "column": "date",
+        "reject_reason": "Originally marked relevant, but loan dates unrelated to credit card transactions"
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but order data unrelated to credit card transactions"
+      },
+      {
+        "table": "order",
+        "column": "amount",
+        "reject_reason": "Originally marked relevant, but order amounts unrelated to credit card transactions"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1.  Identify the set of all financial transactions.\n2.  Filter the transactions to include only those that occurred in the year 1998.\n3.  Further filter the transactions to include only those of the 'credit card' type.\n4.  Calculate the average transaction amount from the filtered set of 1998 credit card transactions.\n5.  From the filtered set of 1998 credit card transactions, select only those transactions where the amount is less than the average calculated in step 4.\n6.  Link (join) the qualifying transactions from step 5 to their associated account holders.\n7.  Extract the unique identification numbers for these account holders.\n8.  Return the final list of unique account holder identification numbers."
+}

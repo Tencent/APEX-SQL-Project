@@ -1,0 +1,1397 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1.  Identify the client entity using the unique client identifier.\n2.  Filter the client entity to isolate the record for client number 992.\n3.  Link the client entity to the relevant financial records (e.g., loans, accounts) to find all associated debt obligations.\n4.  From the linked financial records, calculate the total sum of outstanding principal amounts to determine the client's current total debt.\n5.  Link the client entity to the payment transaction records.\n6.  Filter the payment records to a relevant time period (e.g., current year or last 12 months).\n7.  Aggregate the filtered payment records to calculate key metrics: total amount paid, number of on-time payments, and number of late or missed payments.\n8.  Compare the calculated payment metrics against the client's debt obligations or expected payment schedule to assess their overall payment performance.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking/financial database schema. It models a banking system with core entities: Clients, Accounts, Dispositions (linking clients to accounts), Loans, Credit Cards, Transactions, and Orders (standing orders). Geographic information is stored in the District table. The schema shows a typical structure where a Client can be linked to an Account via a Disposition (with types like 'OWNER' or 'USER'), and an Account can have associated Loans, Transactions, Orders, and Credit Cards (via Disposition).",
+    "query_specific_content_analysis": "The user question has two parts: 1) 'What is the amount of debt that client number 992 has', and 2) 'how is this client doing with payments?'.\n\n**Part 1: Amount of Debt**\n- **Core Entity**: The query specifies 'client number 992'. This directly maps to `client.client_id = 992`.\n- **Debt Concept**: In this banking context, 'debt' most logically refers to loan obligations. Therefore, the `loan` table is the primary target, specifically its `amount` column.\n- **Linking Logic**: To connect `client_id` to `loan`, we need a path: `client` -> `disp` -> `account` -> `loan`. The `disp` table is the critical bridge linking a `client_id` to an `account_id`. The `loan` table is then linked via `account_id`.\n- **Potential Filtering**: The `loan.status` column could be relevant for understanding the state of the debt (e.g., 'D' for 'client in debt'), but the question asks for the *amount* of debt, which is stored in `loan.amount`.\n- **Entity Identification Columns**: To ensure we count distinct loans for the client, we should consider `loan.loan_id`, `loan.account_id`, `disp.disp_id`, `disp.client_id`, `client.client_id`.\n\n**Part 2: How is this client doing with payments?**\n- **Payments Concept**: This is ambiguous and could refer to:\n    1.  **Loan Payments**: The scheduled repayments for the loan, found in `loan.payments` (monthly payment amount) and `loan.status` (repayment status like 'A' for finished, 'D' for in debt).\n    2.  **Transaction History**: The client's general payment activity via their account(s), found in the `trans` table. Relevant columns include `trans.type` (credit/withdrawal), `trans.operation` (mode like 'VYBER KARTOU'), `trans.amount`, `trans.balance`, and `trans.k_symbol` (e.g., 'UVER' for loan payment).\n- **Linking Logic for Transactions**: The path remains `client` -> `disp` -> `account` -> `trans`.\n- **Other Potential Tables**: The `order` table contains standing orders (`order.k_symbol` like 'UVER' for loan payment), and the `card` table relates to credit card payments (`trans.operation` = 'VYBER KARTOU').\n\n**Key Columns for Filtering/Joining**:\n- **Client Identification**: `client.client_id` (primary filter).\n- **Account Linking**: `disp.account_id`, `disp.client_id`, `account.account_id`.\n- **Loan Details**: `loan.account_id`, `loan.amount`, `loan.payments`, `loan.status`.\n- **Transaction Details**: `trans.account_id`, `trans.type`, `trans.operation`, `trans.amount`, `trans.balance`, `trans.k_symbol`.\n- **Disposition Type**: `disp.type` (e.g., 'OWNER') might be needed to ensure we are looking at the primary account holder's loans/transactions.",
+    "table_functions": {
+      "financial.client": "Acts as a **Filtering Table**. Contains the primary key `client_id` to filter for client 992. Also contains `district_id` which is a foreign key to the `district` table, but is not directly relevant to the debt/payment query.",
+      "financial.disp": "Acts as a **Critical Bridge Table**. It connects the `client` entity (via `client_id`) to the `account` entity (via `account_id`). It is essential for finding which accounts belong to client 992. Its `type` column could be used as a secondary filter (e.g., only 'OWNER' dispositions).",
+      "financial.account": "Acts as a **Bridge Table**. It sits between `disp` and the financial activity tables (`loan`, `trans`, `order`). It is needed to get the `account_id`(s) for client 992, which then link to their loans and transactions.",
+      "financial.loan": "Acts as a **Primary Target Table** for the debt amount. Contains `amount` (the debt principal), `payments` (the scheduled payment amount), and `status` (which directly answers 'how is this client doing with payments?' regarding their loan). It is also a **Filtering Table** if we need to filter by loan status.",
+      "financial.trans": "Acts as a **Potential Target Table** for the second part of the query regarding payments. Contains detailed records of credits and withdrawals (`type`, `operation`, `amount`, `balance`) which show the client's payment activity and account health. Columns like `k_symbol` (with value 'UVER') can identify loan payments.",
+      "financial.order": "Acts as a **Potential Target Table**. Contains standing order payments (`amount`, `k_symbol`) which could represent regular loan payments ('UVER').",
+      "financial.card": "Acts as a **Potential Bridge/Filtering Table**. Linked via `disp_id` to the `disp` table. It is indirectly related as credit card transactions (`trans.operation` = 'VYBER KARTOU') are a mode of payment. Its relevance is secondary.",
+      "financial.district": "Acts as an **Irrelevant Table** for this specific query. It contains demographic and geographic data about the branch location (`district_id`), but the query is solely about client-specific financials (debt and payments)."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Primary key that links to the disp table to identify which accounts belong to client 992. This is essential for finding the client's loans and transactions.",
+          "observations": "No exploration data available, but based on schema, this is the primary identifier for accounts."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Foreign key that could link to district/location information. While not directly needed for debt calculation, it provides contextual information about the client's location.",
+          "observations": "No exploration data available, but based on schema, this links to district information."
+        },
+        {
+          "column_name": "frequency",
+          "relevance_reason": "Directly relevant to the payment aspect of the query ('how is this client doing with payments'). This column indicates payment frequency patterns which could inform payment behavior analysis.",
+          "observations": "No exploration data available, but schema indicates it contains payment frequency values like 'POPLATEK MESICNE', 'POPLATEK TYDNE', 'POPLATEK PO OBRATU'."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Account creation date provides temporal context for payment history analysis. Could help determine account age and payment pattern duration.",
+          "observations": "No exploration data available, but schema indicates it contains account creation dates in YYMMDD format."
+        }
+      ],
+      "table_summary": "The account table serves as a critical bridge table that connects clients (via disp table) to their financial activities (loans, transactions). It contains the account_id needed to find client 992's accounts, and the frequency column provides direct insight into payment patterns relevant to the second part of the query about payment performance.",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "This is a foreign key that links to the 'disp' (disposition) table, which in turn links to the 'client' table. This connection is essential to identify which cards belong to client number 992 and subsequently trace their transactions and debt.",
+          "observations": "Based on the anticipated role, this column is populated and serves as the bridge to connect cards to client dispositions."
+        },
+        {
+          "column_name": "card_id",
+          "relevance_reason": "This is the primary key for credit cards. It may be needed to join with transaction tables (like 'trans') to analyze payment activities and debt associated with specific cards.",
+          "observations": "Unique identifier for each credit card, essential for linking to transaction records."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Card type (junior, classic, gold) could influence credit limits, payment terms, or spending patterns, which might be relevant to understanding a client's payment behavior.",
+          "observations": "Contains meaningful categories that could correlate with financial behavior."
+        },
+        {
+          "column_name": "issued",
+          "relevance_reason": "The issue date could help establish the timeline of credit card usage, which is relevant for analyzing payment history and debt accumulation over time.",
+          "observations": "Date values that provide temporal context for card usage."
+        }
+      ],
+      "table_summary": "The 'card' table contains information about credit cards issued to clients. While it does not directly contain debt amounts or payment status, it serves as a critical bridge table. Through 'disp_id', it connects to client dispositions, and through 'card_id', it can link to transaction records where debt and payments are tracked. This makes it essential for tracing the financial activities of client number 992.",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "Primary key for filtering client number 992. The query specifically asks about 'client number 992', so this column is essential for identifying the exact client record.",
+          "observations": "No exploration results available, but based on schema description, this is a unique identifier for clients."
+        }
+      ],
+      "table_summary": "The 'client' table serves as a Filtering Table that provides the primary key (client_id) needed to identify client number 992. While it doesn't contain debt or payment information directly, it's essential for filtering and joining with other tables that likely contain financial data about client debts and payments.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "This column is essential for filtering to client number 992, which is explicitly mentioned in the user question. It serves as the primary filter to identify all records belonging to this specific client.",
+          "observations": "Based on schema description, this column represents the id number of client and is an INTEGER type. It's a foreign key that links to the client table."
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This column is critical as a bridge to the account table where debt information is likely stored. To determine the amount of debt client 992 has, we need to first identify which accounts belong to this client, then join to account-related tables to get debt amounts and payment information.",
+          "observations": "Based on schema description, this column represents the id number of account and is an INTEGER type. It's a foreign key that links to the account table."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "This column could be important for filtering which accounts the client has authority over. The query asks about 'client number 992' and their debt/payments, so we may need to filter by disposition type (e.g., 'OWNER' vs 'USER') to ensure we're looking at accounts where the client has financial responsibility.",
+          "observations": "Based on schema description, this column contains values 'OWNER', 'USER', and 'DISPONENT'. It indicates the type of disposition/relationship between client and account."
+        },
+        {
+          "column_name": "disp_id",
+          "relevance_reason": "This is the primary key of the table and may be needed for joins or to ensure unique counting of dispositions. While not directly mentioned in the query, it's important for table integrity and could be referenced in other tables.",
+          "observations": "Based on schema description, this is a unique identifier for each row in the disposition table."
+        }
+      ],
+      "table_summary": "The 'disp' table is a critical bridge table that connects clients to their accounts. It contains the mapping between client_id and account_id, which is essential for answering the user's question about client 992's debt and payment status. Without this table, we cannot determine which accounts belong to client 992, which is the first necessary step before we can query debt amounts and payment information from account-related tables.",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'district' table contains demographic, geographic, and economic data about bank branch locations (districts), including population statistics, unemployment rates, salaries, and crime data. It does not contain any client-specific information, debt amounts, or payment status data. The table's primary purpose appears to be describing the characteristics of districts where bank branches are located, not tracking individual client financial information.",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This column identifies the client/account. The query specifically asks about 'client number 992', so we need this column to filter for that specific client.",
+          "observations": "Based on schema, this is an integer column representing the account ID. No exploration data available to confirm if client 992 exists."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "Directly answers the first part of the query: 'What is the amount of debt that client number 992 has?' This column contains the approved loan amount, which represents the debt principal.",
+          "observations": "Based on schema, this is an integer column representing the approved loan amount in US dollars. No exploration data available to confirm data quality or range."
+        },
+        {
+          "column_name": "status",
+          "relevance_reason": "Directly answers the second part of the query: 'how is this client doing with payments?' This column contains the repayment status codes (A, B, C, D) that indicate the client's payment situation.",
+          "observations": "Based on schema, contains codes: 'A' = contract finished, no problems; 'B' = contract finished, loan not paid; 'C' = running contract, OK so far; 'D' = running contract, client in debt. No exploration data available to confirm distinct values."
+        },
+        {
+          "column_name": "payments",
+          "relevance_reason": "Provides additional context about payments - the scheduled monthly payment amount. This helps understand the payment obligations even though the query specifically asks about payment status.",
+          "observations": "Based on schema, this is a REAL column representing monthly payment amount. No exploration data available to confirm values or relationship to amount."
+        },
+        {
+          "column_name": "loan_id",
+          "relevance_reason": "Primary key for identifying individual loans. If client 992 has multiple loans, this helps distinguish them. Also potentially useful for joining with other tables if needed.",
+          "observations": "Based on schema, this is an integer column identifying individual loan records. No exploration data available to confirm uniqueness or distribution."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Provides temporal context for when the loan was approved, which could be relevant for understanding the debt timeline.",
+          "observations": "Based on schema, this is a DATE column representing loan approval date. No exploration data available to confirm date ranges."
+        },
+        {
+          "column_name": "duration",
+          "relevance_reason": "Provides context about the loan term in months, which could help interpret the payment situation and total debt obligation.",
+          "observations": "Based on schema, this is an INTEGER column representing loan duration in months. No exploration data available to confirm typical values."
+        }
+      ],
+      "table_summary": "The 'loan' table is directly relevant as it contains both the debt amount (in 'amount' column) and payment status (in 'status' column) for client 992. It serves as the primary source for answering both parts of the query: determining the client's debt amount and assessing their payment performance through status codes that indicate whether they are current, in debt, or have completed payments.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This column is CRITICAL for filtering to client number 992. The query specifically asks about 'client number 992', and this column contains account identifiers that can be used to isolate this client's data.",
+          "observations": "Based on schema description, this is an integer column representing account ID numbers. No exploration data available to confirm if value 992 exists."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "This column directly provides the monetary values needed to calculate 'the amount of debt'. The query asks 'What is the amount of debt that client number 992 has', and this column contains the payment amounts that could represent debt payments.",
+          "observations": "Based on schema, this is a REAL column representing debited amounts from accounts. No exploration data available to confirm data quality or specific values for client 992."
+        },
+        {
+          "column_name": "k_symbol",
+          "relevance_reason": "This column is ESSENTIAL for understanding 'how is this client doing with payments'. It characterizes payment purposes, including loan payments ('UVER'), which directly relates to debt management and payment behavior analysis.",
+          "observations": "Based on schema, contains payment characterization values including 'UVER' for loan payments. No exploration data available to confirm distribution or client 992's specific payment types."
+        },
+        {
+          "column_name": "order_id",
+          "relevance_reason": "This column provides unique identification for each payment order, which is important for counting distinct payments and understanding payment frequency for client 992.",
+          "observations": "Based on schema, this is an integer column identifying unique orders. No exploration data available to confirm uniqueness or distribution."
+        },
+        {
+          "column_name": "bank_to",
+          "relevance_reason": "May provide context about payment destinations, which could be relevant for understanding payment patterns and relationships with different banks.",
+          "observations": "Based on schema, contains bank codes (OP, UV, KL) for recipients. No exploration data available to confirm usage patterns."
+        },
+        {
+          "column_name": "account_to",
+          "relevance_reason": "May provide additional context about payment recipients, which could be relevant for understanding payment destinations and patterns.",
+          "observations": "Based on schema, integer column representing recipient account numbers. No exploration data available to confirm data quality or patterns."
+        }
+      ],
+      "table_summary": "The 'order' table contains standing order payment records with account identifiers, payment amounts, and payment purpose classifications. It is HIGHLY RELEVANT as it contains: 1) The account_id to filter for client 992, 2) The amount column to calculate debt totals, and 3) The k_symbol column to analyze payment behavior (specifically loan payments 'UVER' which relate to debt). This table appears to be the PRIMARY SOURCE for answering both parts of the query about client 992's debt amount and payment status.",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "Identifies the client (client number 992). This is the primary filter column to isolate transactions for the specific client.",
+          "observations": "Column exists and can be used to filter for account_id = 992. No exploration results available to confirm data existence."
+        },
+        {
+          "column_name": "k_symbol",
+          "relevance_reason": "Contains transaction characterizations including 'UVER' which represents loan payments. This directly identifies debt-related transactions.",
+          "observations": "Column contains text values like 'UVER' (loan payment), 'POJISTNE' (insurance), etc. Critical for identifying debt payments."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "Provides the monetary value of each transaction. Essential for calculating total debt payments and analyzing payment amounts.",
+          "observations": "Integer column representing USD amounts. Will be used in SUM/AVG calculations for payment analysis."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Indicates whether transaction is credit ('PRIJEM') or withdrawal ('VYDAJ'). Crucial for distinguishing payments (withdrawals) from credits.",
+          "observations": "Contains values 'PRIJEM' (credit) and 'VYDAJ' (withdrawal). Payment analysis requires filtering by type = 'VYDAJ'."
+        },
+        {
+          "column_name": "operation",
+          "relevance_reason": "Describes the mode of transaction (cash, credit card, bank transfer). Provides context on how payments are made.",
+          "observations": "Contains values like 'VYBER KARTOU' (credit card withdrawal), 'VKLAD' (cash credit), etc. Useful for understanding payment methods."
+        },
+        {
+          "column_name": "balance",
+          "relevance_reason": "Shows account balance after each transaction. Indicates client's financial health and ability to make payments.",
+          "observations": "Integer column representing USD balance. Trend analysis can show if client maintains positive balance."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Provides transaction timing. Essential for analyzing payment frequency, recency, and patterns over time.",
+          "observations": "DATE type column. Enables temporal analysis of payment behavior."
+        },
+        {
+          "column_name": "trans_id",
+          "relevance_reason": "Unique identifier for transactions. May be needed for counting distinct transactions or joining with other tables.",
+          "observations": "Primary key for the table. Useful for aggregation and ensuring data integrity."
+        }
+      ],
+      "table_summary": "The 'trans' table contains detailed transaction records for bank accounts, including loan payments (via k_symbol='UVER'), credits, withdrawals, balances, and dates. It directly supports analyzing client 992's debt payments through: 1) Filtering by account_id=992, 2) Identifying loan payments via k_symbol='UVER', 3) Calculating payment amounts and frequencies, 4) Assessing account health via balance trends. This table serves as the primary source for the second part of the query regarding payment behavior.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Filtering - Primary key to filter for client number 992"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification - Primary key for dispositions, may be needed for joins"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Filtering/Linking - Foreign key to client table, needed to find client 992's dispositions"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table, critical bridge to financial activities"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - May need to filter by disposition type (OWNER/USER) to identify accounts where client has financial responsibility"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Identification/Linking - Primary key for accounts, needed to join with loan and transaction tables"
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Direct Result/Filtering - Provides insight into payment patterns relevant to 'how is this client doing with payments'"
+          }
+        ]
+      },
+      "loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Identification - Primary key for loans, needed to count distinct loans"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table, needed to connect to client 992"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Direct Result/Aggregation - Directly answers 'amount of debt' (debt principal)"
+          },
+          {
+            "column_name": "payments",
+            "relevance_reason": "Direct Result/Aggregation - Monthly payment amount, relevant to payment performance"
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Direct Result/Filtering - Directly answers 'how is this client doing with payments' (repayment status)"
+          },
+          {
+            "column_name": "duration",
+            "relevance_reason": "Direct Result - Provides context about loan term"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering/Grouping - Loan approval date for temporal analysis"
+          }
+        ]
+      },
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Identification - Primary key for transactions, needed for counting"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table, needed to connect to client 992"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - Distinguishes credits ('PRIJEM') from withdrawals ('VYDAJ') for payment analysis"
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Direct Result/Filtering - Mode of transaction (e.g., credit card, cash) relevant to payment methods"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation - Transaction amounts for calculating payment totals"
+          },
+          {
+            "column_name": "balance",
+            "relevance_reason": "Direct Result - Account balance indicates financial health and payment capacity"
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Filtering - Identifies loan payments ('UVER') and other payment types"
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Filtering/Grouping - Transaction date for temporal analysis of payments"
+          }
+        ]
+      },
+      "order": {
+        "relevant_columns": [
+          {
+            "column_name": "order_id",
+            "relevance_reason": "Identification - Primary key for orders, needed for counting distinct payments"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table, needed to connect to client 992"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation - Payment amounts for calculating debt-related payments"
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Filtering - Identifies loan payments ('UVER') and other payment purposes"
+          }
+        ]
+      },
+      "card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Identification - Primary key for cards, may be referenced in transactions"
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Linking - Foreign key to disp table, connects cards to client dispositions"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "frequency",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "duration",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "payments",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "order_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "balance",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "account",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant for contextual location information, but not needed for debt amount or payment analysis. The query focuses on client-specific financials, not geographic/demographic data."
+      },
+      {
+        "table": "account",
+        "column": "date",
+        "reject_reason": "Originally marked relevant for temporal context, but account creation date is not directly relevant to current debt amount or payment status analysis. Payment patterns can be analyzed from transaction dates instead."
+      },
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant for potential influence on credit terms, but card type (junior/classic/gold) is not directly needed for calculating debt amount or assessing payment performance."
+      },
+      {
+        "table": "card",
+        "column": "issued",
+        "reject_reason": "Originally marked relevant for timeline context, but card issue date is not directly relevant to current debt amount or payment status analysis."
+      },
+      {
+        "table": "client",
+        "column": "gender",
+        "reject_reason": "Originally marked relevant but not needed for debt calculation or payment analysis. Demographic information is irrelevant to the financial query."
+      },
+      {
+        "table": "client",
+        "column": "birth_date",
+        "reject_reason": "Originally marked relevant but not needed for debt calculation or payment analysis. Demographic information is irrelevant to the financial query."
+      },
+      {
+        "table": "client",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant but not needed for debt calculation or payment analysis. Location information is irrelevant to the financial query."
+      },
+      {
+        "table": "trans",
+        "column": "bank",
+        "reject_reason": "Originally marked relevant but partner bank code is not needed for debt amount calculation or payment performance assessment."
+      },
+      {
+        "table": "trans",
+        "column": "account",
+        "reject_reason": "Originally marked relevant but partner account number is not needed for debt amount calculation or payment performance assessment."
+      },
+      {
+        "table": "order",
+        "column": "bank_to",
+        "reject_reason": "Originally marked relevant but recipient bank code is not needed for debt amount calculation or payment performance assessment."
+      },
+      {
+        "table": "order",
+        "column": "account_to",
+        "reject_reason": "Originally marked relevant but recipient account number is not needed for debt amount calculation or payment performance assessment."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Primary key for filtering client 992"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Primary key for joining to card table"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Foreign key to client table"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account table"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filter for 'OWNER' dispositions to identify primary account holder"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Primary key for joining to loan, trans, and order tables"
+          }
+        ]
+      },
+      "loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Primary key for identifying distinct loans"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account table"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Direct result: debt amount (53076)"
+          },
+          {
+            "column_name": "payments",
+            "relevance_reason": "Direct result: scheduled payment amount (4423.0)"
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Direct result: loan repayment status 'A' (finished)"
+          }
+        ]
+      },
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Primary key for identifying distinct transactions"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account table"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filter for credit/withdrawal types (all 'PRIJEM' in sample)"
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Filter for payment methods (empty in sample)"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation: transaction amounts for payment analysis"
+          },
+          {
+            "column_name": "balance",
+            "relevance_reason": "Direct result: account balance showing payment impact"
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Filter for loan payments ('UVER') - shows 'UROK' (interest) in sample"
+          }
+        ]
+      },
+      "order": {
+        "relevant_columns": [
+          {
+            "column_name": "order_id",
+            "relevance_reason": "Primary key for identifying distinct orders"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account table"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Aggregation: order amounts for payment analysis"
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Filter for loan payments ('UVER')"
+          }
+        ]
+      },
+      "card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Primary key for identifying cards"
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Foreign key to disp table"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filter for card type (credit/debit) relevant to payments"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "payments",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "order_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "balance",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "account",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but rejected because location data is irrelevant to client-specific debt and payment analysis"
+      },
+      {
+        "table": "client",
+        "column": "gender",
+        "reject_reason": "Originally marked relevant, but rejected because demographic data is irrelevant to financial debt and payment analysis"
+      },
+      {
+        "table": "client",
+        "column": "birth_date",
+        "reject_reason": "Originally marked relevant, but rejected because demographic data is irrelevant to financial debt and payment analysis"
+      },
+      {
+        "table": "client",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but rejected because location data is irrelevant to client-specific debt and payment analysis"
+      },
+      {
+        "table": "trans",
+        "column": "bank",
+        "reject_reason": "Originally marked relevant, but rejected because partner bank information is not needed for analyzing client's payment performance"
+      },
+      {
+        "table": "trans",
+        "column": "account",
+        "reject_reason": "Originally marked relevant, but rejected because partner account information is not needed for analyzing client's payment performance"
+      },
+      {
+        "table": "order",
+        "column": "bank_to",
+        "reject_reason": "Originally marked relevant, but rejected because recipient bank information is not needed for analyzing client's payment performance"
+      },
+      {
+        "table": "order",
+        "column": "account_to",
+        "reject_reason": "Originally marked relevant, but rejected because recipient account information is not needed for analyzing client's payment performance"
+      },
+      {
+        "table": "card",
+        "column": "issued",
+        "reject_reason": "Originally marked relevant, but rejected because card issuance date is not needed for analyzing current payment performance"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r2": {
+    "refined_schema": {
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Primary filter for client number 992 (Filtering)"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Primary key for joining to card table (Identification/Linking)"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Foreign key to client table (Linking)"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account table (Linking)"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "May filter for 'OWNER' dispositions (Filtering)"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Primary key for joining to loan, trans, order tables (Identification/Linking)"
+          }
+        ]
+      },
+      "loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Primary key for identifying distinct loans (Identification)"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account table (Linking)"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Directly answers 'amount of debt' (Direct Result/Aggregation)"
+          },
+          {
+            "column_name": "payments",
+            "relevance_reason": "Scheduled payment amount relevant to 'how is client doing with payments?' (Direct Result)"
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Loan status (e.g., 'D' for in debt) relevant to payment performance (Filtering/Direct Result)"
+          }
+        ]
+      },
+      "trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Primary key for identifying transactions (Identification)"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account table (Linking)"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Credit/withdrawal type relevant to payment activity (Filtering)"
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Payment mode (e.g., 'VYBER KARTOU') relevant to payment behavior (Filtering)"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Transaction amount for analyzing payment flows (Aggregation)"
+          },
+          {
+            "column_name": "balance",
+            "relevance_reason": "Account balance after transaction for financial health (Direct Result)"
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "May contain 'UVER' for loan payments (Filtering)"
+          }
+        ]
+      },
+      "order": {
+        "relevant_columns": [
+          {
+            "column_name": "order_id",
+            "relevance_reason": "Primary key for identifying orders (Identification)"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Foreign key to account table (Linking)"
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Order amount potentially for loan payments (Aggregation)"
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "May contain 'UVER' for loan payment orders (Filtering)"
+          }
+        ]
+      },
+      "card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Primary key for identifying cards (Identification)"
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Foreign key to disp table (Linking)"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Card type potentially relevant to payment methods (Filtering)"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "card_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "loan_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "payments",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "status",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "order_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "trans_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "operation",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "amount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "balance",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "k_symbol",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "account",
+        "column": "district_id",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Geographic branch location not needed for financial calculations."
+      },
+      {
+        "table": "client",
+        "column": "gender",
+        "reject_reason": "Originally in candidates but irrelevant to debt amount or payment performance analysis."
+      },
+      {
+        "table": "client",
+        "column": "birth_date",
+        "reject_reason": "Originally in candidates but irrelevant to debt amount or payment performance analysis."
+      },
+      {
+        "table": "client",
+        "column": "district_id",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Geographic branch location not needed."
+      },
+      {
+        "table": "district",
+        "column": "district_id",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Geographic/demographic data not needed."
+      },
+      {
+        "table": "district",
+        "column": "A2",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. District name not needed."
+      },
+      {
+        "table": "district",
+        "column": "A3",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Region name not needed."
+      },
+      {
+        "table": "district",
+        "column": "A4",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Population data not needed."
+      },
+      {
+        "table": "district",
+        "column": "A5",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Municipality data not needed."
+      },
+      {
+        "table": "district",
+        "column": "A6",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Municipality data not needed."
+      },
+      {
+        "table": "district",
+        "column": "A7",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Municipality data not needed."
+      },
+      {
+        "table": "district",
+        "column": "A8",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Municipality data not needed."
+      },
+      {
+        "table": "district",
+        "column": "A9",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Unknown column not needed."
+      },
+      {
+        "table": "district",
+        "column": "A10",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Urban ratio not needed."
+      },
+      {
+        "table": "district",
+        "column": "A11",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Average salary not needed."
+      },
+      {
+        "table": "district",
+        "column": "A12",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Unemployment rate not needed."
+      },
+      {
+        "table": "district",
+        "column": "A13",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Unemployment rate not needed."
+      },
+      {
+        "table": "district",
+        "column": "A14",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Entrepreneur data not needed."
+      },
+      {
+        "table": "district",
+        "column": "A15",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Crime data not needed."
+      },
+      {
+        "table": "district",
+        "column": "A16",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Crime data not needed."
+      },
+      {
+        "table": "order",
+        "column": "bank_to",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Recipient bank not needed for analyzing client's payments."
+      },
+      {
+        "table": "order",
+        "column": "account_to",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Recipient account not needed for analyzing client's payments."
+      },
+      {
+        "table": "trans",
+        "column": "bank",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Partner bank code not needed for analyzing client's payments."
+      },
+      {
+        "table": "trans",
+        "column": "account",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Partner account not needed for analyzing client's payments."
+      },
+      {
+        "table": "card",
+        "column": "issued",
+        "reject_reason": "Originally in candidates but irrelevant to client debt/payments query. Card issue date not needed for analyzing current payment status."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1.  Identify the client entity using the unique client identifier.\n2.  Filter the client entity to isolate the record for client number 992.\n3.  Link the client entity to the relevant financial records (e.g., loans, accounts) to find all associated debt obligations.\n4.  From the linked financial records, calculate the total sum of outstanding principal amounts to determine the client's current total debt.\n5.  Link the client entity to the payment transaction records.\n6.  Filter the payment records to a relevant time period (e.g., current year or last 12 months).\n7.  Aggregate the filtered payment records to calculate key metrics: total amount paid, number of on-time payments, and number of late or missed payments.\n8.  Compare the calculated payment metrics against the client's debt obligations or expected payment schedule to assess their overall payment performance."
+}

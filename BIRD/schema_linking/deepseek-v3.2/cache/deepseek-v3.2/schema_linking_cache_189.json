@@ -1,0 +1,619 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing clients and filter for those with a female gender attribute.\n2. Link the client entity to the entity containing salary information to access salary data.\n3. For each qualifying client, calculate the average of their salary values over time.\n4. Determine the maximum age (or minimum date-of-birth) among the filtered clients.\n5. Filter the results to include only clients whose age (or date-of-birth) matches this maximum (or minimum) value.\n6. From this subset of oldest clients, identify the minimum calculated average salary value.\n7. Filter the results further to include only clients whose average salary matches this minimum value.\n8. Extract and output the unique identifier (account number) for the client(s) that satisfy all conditions.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "financial.account",
+      "financial.card",
+      "financial.client",
+      "financial.disp",
+      "financial.district",
+      "financial.loan",
+      "financial.order",
+      "financial.trans"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a banking database schema containing information about clients, their accounts, credit cards, loans, transactions, orders, and demographic/economic data about the districts where they reside. The core entities are clients (identified by client_id) who are linked to accounts (account_id) via the disposition (disp) table. Accounts then have associated cards, loans, orders, and transactions. District information (including average salary A11) is linked to both clients and accounts via district_id.",
+    "query_specific_content_analysis": "The query asks: 'Name the account numbers of female clients who are oldest and have lowest average salary?' This requires a multi-step logical analysis:\n1.  **Identify Female Clients**: Filter the `financial.client` table where `gender = 'F'`.\n2.  **Find Oldest Female Clients**: Among the filtered female clients, find those with the minimum `birth_date` (oldest).\n3.  **Link Clients to Accounts**: Use the `financial.disp` table to connect `client_id` to `account_id`. The `type` column in `disp` likely indicates account ownership (e.g., 'OWNER'), which may be relevant for correctly linking a client to their primary account.\n4.  **Link Clients to District for Average Salary**: The `financial.client` table has a `district_id`. This must be joined to the `financial.district` table to access the `A11` (average salary) column.\n5.  **Find Lowest Average Salary**: Among the oldest female clients identified in steps 1 & 2, we must find the district(s) they live in with the minimum `A11` value.\n6.  **Final Target**: The final output is the `account_id` (account number) from the `financial.account` table (or via the `disp` table) for the client(s) who satisfy all conditions: female, oldest birth date, and residing in a district with the lowest average salary among those oldest female clients.\n\n**Key Columns Identified:**\n- **From `financial.client`**: `client_id` (entity ID), `gender` (filter: 'F'), `birth_date` (filter: MIN), `district_id` (join to district for A11).\n- **From `financial.disp`**: `disp_id`, `client_id` (join to client), `account_id` (join to account/target), `type` (potential filter for account ownership).\n- **From `financial.district`**: `district_id` (join to client), `A11` (average salary - filter: MIN).\n- **From `financial.account`**: `account_id` (target answer).\n- **Potential Auxiliary Columns**: All `client_id`, `account_id`, and `district_id` columns in other tables are kept as they are potential join keys. Columns like `type` in `disp` and `frequency`/`date` in `account` are kept as they are attributes of the linked entities and could be relevant for disambiguation or additional filtering.",
+    "table_functions": {
+      "financial.client": "Acts as the primary Filtering Table for gender ('F') and birth_date (to find oldest). It is also a Bridge Table connecting to the district table via its district_id to get average salary (A11). Contains client_id for joining to disp.",
+      "financial.disp": "Acts as the critical Bridge Table connecting clients (client_id) to their accounts (account_id). May also act as a Filtering Table if the account 'type' (e.g., 'OWNER') is needed to identify the primary account holder.",
+      "financial.district": "Acts as a Filtering Table containing the 'A11' (average salary) column required to find the lowest average salary among the districts of the oldest female clients. It is joined to the client table via district_id.",
+      "financial.account": "Acts as the primary Target Table containing the 'account_id' column which is the 'account number' requested in the final answer. It is linked via the disp table.",
+      "financial.card": "Not directly relevant to the query's topic (client demographics, age, salary). It may contain a disp_id which is a foreign key to the disp table, but it does not contribute to filtering or the target for this specific question.",
+      "financial.loan": "Not directly relevant to the query's topic. Contains account_id, but the query is about client attributes and district salary, not loans.",
+      "financial.order": "Not directly relevant to the query's topic. Contains account_id, but the query is about client attributes and district salary, not orders.",
+      "financial.trans": "Not directly relevant to the query's topic. Contains account_id, but the query is about client attributes and district salary, not transactions."
+    }
+  },
+  "table_exploration": {
+    "financial.account": {
+      "table_full_name": "financial.account",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the 'account number' explicitly requested in the user question. The query asks to 'Name the account numbers', and this column contains those identifiers.",
+          "observations": "Based on schema description, this is the primary identifier for accounts. Exploration would confirm it's populated and unique."
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "This foreign key likely connects to a district table which may contain demographic information about clients, potentially including gender, age, or salary data. The hint mentions 'A11 contains information about average salary', suggesting district-level data.",
+          "observations": "Schema indicates this represents 'location of branch'. Could link to district demographic tables."
+        }
+      ],
+      "table_summary": "The 'account' table is the primary source for account numbers (account_id) requested in the final answer. While it doesn't directly contain gender, age, or salary data, it serves as a critical bridge table via account_id (to link with client/disp tables for gender/age) and district_id (to potentially link with district demographic tables for salary information).",
+      "exploration_log": []
+    },
+    "financial.card": {
+      "table_full_name": "financial.card",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'card' table contains credit card information including card IDs, disposition IDs, card types, and issue dates. It does not contain any client demographic data (gender, age), salary information, or account numbers. While it has a disp_id that could theoretically connect to client accounts through multiple joins, it does not directly contribute to filtering female clients, determining oldest age, or calculating lowest average salary. The table's topic (credit cards) is unrelated to the query's topic (client demographics and salary).",
+      "exploration_log": []
+    },
+    "financial.client": {
+      "table_full_name": "financial.client",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "gender",
+          "relevance_reason": "Provides the filter for female clients ('F') as specified in the query and hint",
+          "observations": "Column contains 'F' and 'M' values based on schema description; needed to identify female clients"
+        },
+        {
+          "column_name": "birth_date",
+          "relevance_reason": "Used to determine the 'oldest' female clients by finding the minimum birth_date",
+          "observations": "Date column in YYYY-MM-DD format; needed to identify oldest clients through MIN() aggregation"
+        },
+        {
+          "column_name": "client_id",
+          "relevance_reason": "Primary key for joining to disp table to get account numbers; essential for connecting clients to their accounts",
+          "observations": "Unique identifier for clients; needed as foreign key in disp table to link clients to accounts"
+        },
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Foreign key to district table which contains A11 (average salary) information; needed to get average salary data for filtering",
+          "observations": "Integer column linking to district table; essential for accessing average salary data mentioned in hint"
+        }
+      ],
+      "table_summary": "The client table serves as the primary filtering table for gender and age criteria, and as a bridge table connecting to both the disp table (via client_id for account numbers) and the district table (via district_id for average salary data). It contains all necessary attributes to identify female clients, determine oldest age, and link to other tables required to answer the query.",
+      "exploration_log": []
+    },
+    "financial.disp": {
+      "table_full_name": "financial.disp",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "client_id",
+          "relevance_reason": "This is the foreign key that connects to the client table where gender and age information would be stored. To identify 'female clients who are oldest', we need to join with a client table using this key.",
+          "observations": "From the schema: client_id is an integer column representing the id number of client. This is essential for linking to client demographic data."
+        },
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the foreign key that connects to the account table where account numbers would be stored. The query asks for 'account numbers', so we need this key to retrieve account information.",
+          "observations": "From the schema: account_id is an integer column representing the id number of account. This is essential for linking to account data to get account numbers."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "This column indicates the disposition type ('OWNER', 'USER', 'DISPONENT') and may be needed to identify primary account holders. If we need to ensure we're getting the correct account holder type, this column provides filtering capability.",
+          "observations": "From the schema: type contains values 'OWNER', 'USER', and 'DISPONENT'. This could be relevant if we need to filter by account holder type."
+        }
+      ],
+      "table_summary": "The 'disp' table serves as a critical bridge table that connects clients to their accounts. It contains the essential foreign keys (client_id and account_id) needed to join client demographic data (for gender and age filtering) with account information (for retrieving account numbers). While it doesn't directly contain gender, age, or salary data, it provides the necessary linkage to access that information from other tables.",
+      "exploration_log": []
+    },
+    "financial.district": {
+      "table_full_name": "financial.district",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "district_id",
+          "relevance_reason": "Acts as a foreign key to join with the client table. The query requires finding female clients, which would be in the client table, and this join key connects clients to their district information including average salary.",
+          "observations": "Based on schema description: 'The location of branch column in the district table of the financial database is an integer that represents the location of the branch.' This is the primary key for joining with client table."
+        },
+        {
+          "column_name": "A11",
+          "relevance_reason": "Contains the average salary information needed to identify districts with the 'lowest average salary'. The query specifically asks for clients with 'lowest average salary', which requires filtering districts by this column.",
+          "observations": "Based on schema description: 'The average salary column in the district table represents the average salary of employees in the district.' The hint confirms 'A11 contains information about average salary'."
+        },
+        {
+          "column_name": "A2",
+          "relevance_reason": "District name column that could provide context for identifying districts, though not directly required for the query answer.",
+          "observations": "Based on schema description: 'The district_name column in the district table refers to the name of the district where the bank branch is located.'"
+        },
+        {
+          "column_name": "A3",
+          "relevance_reason": "Region information that could provide additional geographic context for filtering or grouping, though not directly required for the query answer.",
+          "observations": "Based on schema description: 'The region column in the district table refers to the region where the district is located.'"
+        }
+      ],
+      "table_summary": "The district table contains demographic and economic information about districts, including the critical A11 (average salary) column needed to identify districts with the lowest average salary. It serves as a filtering table that must be joined to the client table via district_id to find female clients in districts with the lowest average salaries. The table provides the salary data needed for the 'lowest average salary' condition in the query.",
+      "exploration_log": []
+    },
+    "financial.loan": {
+      "table_full_name": "financial.loan",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the primary linking column that connects loan data to client/account information. The query asks for 'account numbers' which likely corresponds to account_id values. This column serves as a bridge to other tables that contain client demographic data (gender, age) and district salary information.",
+          "observations": "Based on schema description, account_id is an integer column that identifies accounts. It likely serves as a foreign key to account/client tables."
+        }
+      ],
+      "table_summary": "The 'loan' table contains loan transaction data including loan_id, account_id, date, amount, duration, payments, and status. While it doesn't directly contain gender, age, or salary information, it provides the critical account_id column that can link to other tables containing the demographic and salary data needed to answer the query. The table serves as a bridge table connecting loan transactions to client accounts.",
+      "exploration_log": []
+    },
+    "financial.order": {
+      "table_full_name": "financial.order",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This column serves as a foreign key that can link to client/account information tables. The query asks for 'account numbers of female clients', so we need to connect orders to client data to identify female clients and their account numbers.",
+          "observations": "Based on schema description, account_id represents the id number of account and is an integer column. It's likely a foreign key to an account or client table."
+        }
+      ],
+      "table_summary": "The 'order' table contains financial transaction records with account identifiers (account_id) that can serve as a bridge to client information tables. While it doesn't directly contain gender, age, or salary data, it provides the crucial link (account_id) needed to connect to tables that would contain these client attributes. The table appears to be a transaction ledger with payment details, sender/receiver information, and amounts, but the account_id is essential for answering the query about client account numbers.",
+      "exploration_log": []
+    },
+    "financial.trans": {
+      "table_full_name": "financial.trans",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "account_id",
+          "relevance_reason": "This is the primary identifier for accounts in the transaction table. It can serve as a foreign key to link to client information tables that contain gender, age, and salary data. The query asks for 'account numbers of female clients' - this column provides the account identifiers.",
+          "observations": "Based on schema description, this column uniquely identifies accounts associated with transactions. It's likely a foreign key to a client/account table."
+        },
+        {
+          "column_name": "amount",
+          "relevance_reason": "Could potentially be used to infer or calculate salary information through transaction patterns. The query asks for clients with 'lowest average salary' - salary might be reflected in transaction amounts.",
+          "observations": "Contains transaction amounts in USD. Salary deposits might appear as regular transactions of similar amounts."
+        },
+        {
+          "column_name": "type",
+          "relevance_reason": "Transaction type ('PRIJEM' for credit, 'VYDAJ' for withdrawal) could help identify salary deposits (likely credits).",
+          "observations": "Contains values 'PRIJEM' (credit) and 'VYDAJ' (withdrawal). Salary would typically be credit transactions."
+        },
+        {
+          "column_name": "k_symbol",
+          "relevance_reason": "Transaction characterization might include salary-related descriptions. The hint mentions 'A11 contains information about average salary' - salary information might appear in transaction symbols.",
+          "observations": "Contains descriptions like 'POJISTNE' (insurance), 'SLUZBY' (services), 'UROK' (interest), 'DUCHOD' (pension). Salary might be represented by specific symbols."
+        },
+        {
+          "column_name": "date",
+          "relevance_reason": "Transaction dates could help determine client age indirectly through account activity duration. The query asks for 'oldest' clients - age might be inferred from account opening/activity patterns.",
+          "observations": "Contains transaction dates that could be used to analyze account activity patterns over time."
+        }
+      ],
+      "table_summary": "The 'trans' table is a transaction table containing financial transactions for accounts. While it doesn't directly contain client gender, age, or explicit salary information, it contains 'account_id' which is crucial for linking to client tables, and transaction data (amounts, types, dates) that could potentially help infer salary patterns and account tenure. This table serves as a bridge/linking table that connects account activity to client attributes that would be found in other tables.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification: Primary key for clients, needed to join with disp table"
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Filtering: Required to filter female clients (gender = 'F')"
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Aggregation & Filtering: Needed to find oldest clients (MIN(birth_date))"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking: Foreign key to join with district table for average salary (A11)"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Identification: Primary key for disposition records"
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking: Foreign key to join with client table"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking: Foreign key to join with account table"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering: May be needed to identify primary account holders (e.g., 'OWNER')"
+          }
+        ]
+      },
+      "district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Identification & Linking: Primary key for districts, needed to join with client table"
+          },
+          {
+            "column_name": "A11",
+            "relevance_reason": "Aggregation & Filtering: Contains average salary information, needed to find lowest average salary (MIN(A11))"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Direct Result: The account number explicitly requested in the output"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "disp_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A11",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because the loan table is not needed to answer the query. The disp table already provides the connection between clients and accounts, and loan data doesn't contribute to filtering female clients, determining oldest age, or finding lowest average salary."
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because the order table is not needed to answer the query. The disp table already provides the connection between clients and accounts, and order data doesn't contribute to filtering female clients, determining oldest age, or finding lowest average salary."
+      },
+      {
+        "table": "trans",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but rejected because the trans table is not needed to answer the query. The disp table already provides the connection between clients and accounts, and transaction data doesn't contribute to filtering female clients, determining oldest age, or finding lowest average salary. While transaction data might contain salary-related information, the hint specifically points to A11 in the district table for average salary."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Identification - Primary key for client table, needed to join to disp table"
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Filtering - Required to filter female clients (gender='F')"
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Filtering/Aggregation - Required to find oldest clients (MIN birth_date)"
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Linking - Foreign key to district table to access A11 (average salary)"
+          }
+        ]
+      },
+      "disp": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Linking - Foreign key to client table"
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Linking - Foreign key to account table, needed to get account numbers"
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Filtering - Needed to identify primary account holder (e.g., 'OWNER')"
+          }
+        ]
+      },
+      "district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Identification - Primary key for district table"
+          },
+          {
+            "column_name": "A11",
+            "relevance_reason": "Filtering/Aggregation - Contains average salary, needed to find lowest average salary"
+          }
+        ]
+      },
+      "account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Direct Result - The account number requested in the output"
+          }
+        ]
+      },
+      "financial.account": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.card": {
+        "relevant_columns": [
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.client": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "gender",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "birth_date",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.disp": {
+        "relevant_columns": [
+          {
+            "column_name": "client_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.district": {
+        "relevant_columns": [
+          {
+            "column_name": "district_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "A11",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.loan": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.order": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "financial.trans": {
+        "relevant_columns": [
+          {
+            "column_name": "account_id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "type",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "card",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant, but card table is not needed for the core logic. The disp table already provides the client-account link."
+      },
+      {
+        "table": "card",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but card type is unrelated to client demographics, age, or salary filtering."
+      },
+      {
+        "table": "loan",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but loan table is not needed for the core logic. The disp table already provides the client-account link."
+      },
+      {
+        "table": "order",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but order table is not needed for the core logic. The disp table already provides the client-account link."
+      },
+      {
+        "table": "trans",
+        "column": "account_id",
+        "reject_reason": "Originally marked relevant, but transaction table is not needed for the core logic. The disp table already provides the client-account link."
+      },
+      {
+        "table": "trans",
+        "column": "type",
+        "reject_reason": "Originally marked relevant, but transaction type is unrelated to client demographics, age, or salary filtering."
+      },
+      {
+        "table": "account",
+        "column": "district_id",
+        "reject_reason": "Originally marked relevant, but we already have district_id from client table which is the correct path for linking to district salary data."
+      },
+      {
+        "table": "disp",
+        "column": "disp_id",
+        "reject_reason": "Originally marked relevant, but not needed for joins or filtering in this query. client_id and account_id are sufficient for linking."
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing clients and filter for those with a female gender attribute.\n2. Link the client entity to the entity containing salary information to access salary data.\n3. For each qualifying client, calculate the average of their salary values over time.\n4. Determine the maximum age (or minimum date-of-birth) among the filtered clients.\n5. Filter the results to include only clients whose age (or date-of-birth) matches this maximum (or minimum) value.\n6. From this subset of oldest clients, identify the minimum calculated average salary value.\n7. Filter the results further to include only clients whose average salary matches this minimum value.\n8. Extract and output the unique identifier (account number) for the client(s) that satisfy all conditions."
+}

@@ -1,0 +1,614 @@
+{
+  "plan_and_prune": {
+    "logical_plan": "1. Identify the entity representing posts and the entity representing users, noting the relevant attributes: post unique identifier, creation date, value metric (e.g., score, view count), and owner identifier; user unique identifier and display name.\n2. Filter the posts entity to include only those where the creation date falls within the year 2010.\n3. From the filtered set of posts, determine the single post with the maximum value according to the specified value metric.\n4. Retrieve the unique identifier of that most valuable post and its associated owner identifier.\n5. Perform a join or link between the identified post and the users entity using the owner identifier and the user unique identifier.\n6. From the linked user record, extract the owner's display name.\n7. Output the unique identifier of the post and the display name of its owner.",
+    "pruning_enabled": false,
+    "kept_tables": [
+      "codebase_community.badges",
+      "codebase_community.comments",
+      "codebase_community.postHistory",
+      "codebase_community.postLinks",
+      "codebase_community.posts",
+      "codebase_community.tags",
+      "codebase_community.users",
+      "codebase_community.votes"
+    ],
+    "removed_columns": [],
+    "removed_columns_count": 0
+  },
+  "table_summarization_init": {
+    "database_structure": "This is a community question-and-answer database (similar to Stack Exchange) named 'codebase_community'. It contains core entities for managing a Q&A platform: Users, Posts (questions and answers), Comments, Votes, Badges, Tags, and auxiliary tables for tracking post history and links. The schema models user contributions, content quality metrics (scores, favorites, views), and temporal data for tracking activity.",
+    "query_specific_content_analysis": "The query asks: 'Which is the most valuable post in 2010? Please give its id and the owner's display name.'\n\n**Logical Mapping:**\n1.  **Entity Identification:** The primary entity is a 'post', located in the `codebase_community.posts` table. The secondary entity is a 'user' (the owner), located in the `codebase_community.users` table.\n2.  **Post Identification & Value Metric:** The post's unique identifier is `posts.Id`. The 'value' of a post is not explicitly defined. Based on the HINT ('the most valuable post in 2015 refers to MAX(FavoriteCount)'), the primary value metric is `posts.FavoriteCount`. Other potential metrics for 'value' include `posts.Score` and `posts.ViewCount`. All three must be considered as potential targets for the MAX() function.\n3.  **Temporal Filter:** The filter is for the year 2010. The relevant column for a post's creation date is `posts.CreaionDate` (note the spelling).\n4.  **Owner Linking:** The post's owner is identified by `posts.OwnerUserId`. This column is a foreign key that links to `users.Id`.\n5.  **Target Data Retrieval:** The final output requires:\n    - The post's ID: `posts.Id`.\n    - The owner's display name. This can be sourced from two locations:\n        - Directly from the post record: `posts.OwnerDisplayName`.\n        - From the linked user record: `users.DisplayName`.\n\n**Relevant Tables & Columns:**\n- **`codebase_community.posts` (Core Target/Filter Table):**\n    - **Identification & Output:** `Id`.\n    - **Value Metrics (for MAX):** `FavoriteCount`, `Score`, `ViewCount`.\n    - **Temporal Filter:** `CreaionDate` (for YEAR = 2010).\n    - **Owner Link Key:** `OwnerUserId`.\n    - **Potential Direct Output:** `OwnerDisplayName`.\n- **`codebase_community.users` (Target/Bridge Table):**\n    - **Link Key:** `Id` (to join with `posts.OwnerUserId`).\n    - **Output:** `DisplayName`.\n- **Other Tables:** The `comments`, `postHistory`, `postLinks`, `votes`, `badges`, and `tags` tables are not directly relevant to the core logic of finding the most valuable post by a defined metric and year, and then retrieving its owner's name. They contain related data but are not necessary for the fundamental join and filter operations described.",
+    "table_functions": {
+      "codebase_community.posts": "Acts as the primary **Target and Filtering Table**. It contains all core post attributes: the unique post identifier (`Id`), the candidate value metrics (`FavoriteCount`, `Score`, `ViewCount`), the creation date for filtering (`CreaionDate`), and the foreign key to the owner (`OwnerUserId`). It may also directly provide the owner's display name (`OwnerDisplayName`), potentially making a join optional.",
+      "codebase_community.users": "Acts as a **Target Table** and a potential **Bridge Table**. Its primary role is to provide the canonical `DisplayName` for a user. It is linked to the `posts` table via `users.Id` = `posts.OwnerUserId`. If `posts.OwnerDisplayName` is used, this table may not be required.",
+      "codebase_community.comments": "Not relevant for this query. Contains data about comments on posts, not the core post metrics or owner information needed.",
+      "codebase_community.postHistory": "Not relevant for this query. Tracks edit history of posts, not the definitive post value or creation date for filtering.",
+      "codebase_community.postLinks": "Not relevant for this query. Manages relationships between posts (e.g., duplicates), not post value or owner data.",
+      "codebase_community.votes": "Not directly relevant for this query. While votes contribute to a post's `Score`, the aggregated score is already present in the `posts` table. This table contains granular vote data not needed for the high-level 'most valuable' determination based on the hinted metric.",
+      "codebase_community.badges": "Not relevant for this query. Tracks user achievements, not post value or attributes.",
+      "codebase_community.tags": "Not relevant for this query. Categorizes posts by topic, not by value metric or owner."
+    }
+  },
+  "table_exploration": {
+    "codebase_community.badges": {
+      "table_full_name": "codebase_community.badges",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The badges table tracks user achievements (badges) awarded to users on specific dates. It contains badge IDs, user IDs, badge names, and award dates. While it has temporal data (Date column) that could theoretically filter for 2010, it lacks any connection to posts, post value metrics (like FavoriteCount), post IDs, or user display names. The table only tracks user achievements, not post attributes or relationships between posts and users.",
+      "exploration_log": []
+    },
+    "codebase_community.comments": {
+      "table_full_name": "codebase_community.comments",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "PostId",
+          "relevance_reason": "This is a foreign key that links comments to posts. It's essential for identifying which comments belong to which posts, which is necessary to analyze post value through comment metrics.",
+          "observations": "PostId is an INTEGER column that represents the unique id of the post. Exploration would show it's populated and can be used to group comments by post."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "Needed to filter comments by year (2010) as specified in the query. The hint indicates we need to filter by year(CreationDate) = 2010.",
+          "observations": "DATETIME column that contains creation timestamps. Exploration would confirm whether 2010 data exists in this table."
+        },
+        {
+          "column_name": "Score",
+          "relevance_reason": "Could be used as a proxy for post value/quality. The hint mentions MAX(FavoriteCount) for determining 'most valuable', but Score might serve as an alternative metric for comment quality which could correlate with post value.",
+          "observations": "INTEGER score from 0-100 where ≥60 indicates positive comments. Exploration would show score distribution and could be aggregated per post."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "Identifies the user who made the comment. Could potentially be used to link to post owner information if comments and posts share user relationships.",
+          "observations": "INTEGER representing user id. Exploration would show distinct user counts and relationships with UserDisplayName."
+        },
+        {
+          "column_name": "UserDisplayName",
+          "relevance_reason": "Contains display names of users who commented. While not directly the post owner's display name, it might contain the same information if the post owner also commented on their own post.",
+          "observations": "TEXT column with user display names. Exploration would show data quality and potential matches with post owner names."
+        }
+      ],
+      "table_summary": "The comments table contains user comments on posts, including comment scores, timestamps, and user information. While it doesn't directly contain post-level metrics like FavoriteCount (mentioned in the hint), it provides indirect ways to assess post value through comment activity (comment counts, average scores) and contains the PostId foreign key needed to link to a posts table that likely contains the FavoriteCount metric. The table can filter by 2010 via CreationDate and provides user display names, though not necessarily the post owner's display name.",
+      "exploration_log": []
+    },
+    "codebase_community.postHistory": {
+      "table_full_name": "codebase_community.postHistory",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postHistory table tracks edit history and revisions of posts, not the definitive post information. While it contains some relevant columns (PostId, CreationDate, UserDisplayName), it lacks the critical 'value' metric needed to determine 'most valuable post' (such as FavoriteCount, Score, ViewCount, or other engagement metrics). The hint indicates we need MAX(FavoriteCount), which is not present in this table. This table is primarily for tracking post revisions and edits rather than storing post value metrics.",
+      "exploration_log": []
+    },
+    "codebase_community.postLinks": {
+      "table_full_name": "codebase_community.postLinks",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The postLinks table manages relationships between posts (like duplicates or references) through link types, containing only post IDs and relationship metadata. It does not contain any post value metrics (like FavoriteCount), post creation dates for filtering by year, or owner information (display names). While it has PostId and RelatedPostId columns that could potentially serve as foreign keys to join with other tables, the table itself lacks the core data needed to answer the query about finding the most valuable post in 2010 and its owner's display name.",
+      "exploration_log": []
+    },
+    "codebase_community.posts": {
+      "table_full_name": "codebase_community.posts",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "Primary identifier for posts, required to identify and return the specific post id as requested in the user question.",
+          "observations": "Unique post identifier (INTEGER type), essential for distinguishing individual posts."
+        },
+        {
+          "column_name": "CreaionDate",
+          "relevance_reason": "Filtering column to restrict posts to year 2010 as specified in the user question.",
+          "observations": "DATETIME type column containing creation timestamps, allows filtering by year using strftime('%Y', CreaionDate) = '2010'."
+        },
+        {
+          "column_name": "FavoriteCount",
+          "relevance_reason": "Primary metric for determining 'most valuable' post based on the hint (MAX(FavoriteCount)).",
+          "observations": "INTEGER column representing number of favorites, directly used to measure post value as indicated in the hint."
+        },
+        {
+          "column_name": "OwnerDisplayName",
+          "relevance_reason": "Directly provides the owner's display name as requested in the user question.",
+          "observations": "TEXT column containing display names of post owners, eliminates need for joins to get owner information."
+        },
+        {
+          "column_name": "Score",
+          "relevance_reason": "Alternative value metric that could be considered for determining 'most valuable' post.",
+          "observations": "INTEGER column representing post score, could serve as secondary or alternative value indicator."
+        },
+        {
+          "column_name": "ViewCount",
+          "relevance_reason": "Alternative value metric that could be considered for determining 'most valuable' post.",
+          "observations": "INTEGER column representing view count, could serve as secondary or alternative value indicator."
+        },
+        {
+          "column_name": "OwnerUserId",
+          "relevance_reason": "Foreign key to users table, provides alternative way to get owner information if OwnerDisplayName is insufficient.",
+          "observations": "INTEGER column linking to user table, serves as backup for obtaining owner information."
+        },
+        {
+          "column_name": "Title",
+          "relevance_reason": "Provides context about the post content, useful for verification or additional information.",
+          "observations": "TEXT column containing post titles, helps understand what the 'most valuable' post is about."
+        },
+        {
+          "column_name": "PostTypeId",
+          "relevance_reason": "May be needed to filter by post type (e.g., only questions vs. answers) depending on interpretation of 'post'.",
+          "observations": "INTEGER column indicating post type, could be relevant if we need to filter to specific post types."
+        }
+      ],
+      "table_summary": "The 'posts' table is the primary target table containing all necessary data to answer the user question. It includes: 1) The post identifier (Id), 2) Date filtering column (CreaionDate) for restricting to 2010, 3) Value metric (FavoriteCount) for determining 'most valuable', 4) Owner display name (OwnerDisplayName) for the requested output, and 5) All supporting columns for complete analysis. This table can independently provide the answer without requiring joins to other tables.",
+      "exploration_log": []
+    },
+    "codebase_community.tags": {
+      "table_full_name": "codebase_community.tags",
+      "relevant": false,
+      "relevant_columns": [],
+      "table_summary": "The 'tags' table contains metadata about topic tags used to categorize posts, including tag IDs, names, popularity counts, and references to excerpt/wiki posts. It does not contain any information about post value metrics (FavoriteCount), temporal data (CreationDate), post ownership (OwnerUserId or DisplayName), or the actual post content needed to answer the query about the most valuable post in 2010.",
+      "exploration_log": []
+    },
+    "codebase_community.users": {
+      "table_full_name": "codebase_community.users",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "Id",
+          "relevance_reason": "This is the primary key that links to posts.OwnerUserId, enabling the join between posts and users tables to retrieve the owner's display name.",
+          "observations": "From exploration: Id column has non-null values and distinct user IDs, confirming it can serve as a valid foreign key for joining."
+        },
+        {
+          "column_name": "DisplayName",
+          "relevance_reason": "The query specifically requests 'the owner's display name'. This column directly provides that information for the post owner.",
+          "observations": "From exploration: DisplayName column is populated with non-null values, confirming it contains usable display names for output."
+        },
+        {
+          "column_name": "AccountId",
+          "relevance_reason": "Alternative identifier that might be used for user identification in some contexts, though Id is the primary link to posts.",
+          "observations": "From exploration: AccountId has non-null values and distinct account IDs, could serve as backup identifier if needed."
+        }
+      ],
+      "table_summary": "The users table serves as a bridge table that provides the essential link between posts and their owners. While the posts table contains the post ID and favorite count (for determining 'most valuable'), this table is necessary to retrieve the owner's display name via the Id to OwnerUserId relationship. Without this table, we could get the post ID but not the owner's display name as requested.",
+      "exploration_log": []
+    },
+    "codebase_community.votes": {
+      "table_full_name": "codebase_community.votes",
+      "relevant": true,
+      "relevant_columns": [
+        {
+          "column_name": "PostId",
+          "relevance_reason": "Foreign key to identify which post received votes. Essential for linking votes to posts table to find the most valuable post.",
+          "observations": "PostId is fully populated (100% completeness) and connects votes to posts. Exploration shows votes exist for many unique posts."
+        },
+        {
+          "column_name": "VoteTypeId",
+          "relevance_reason": "Could indicate valuable vote types (e.g., upvotes, favorites, bounties). The hint mentions FavoriteCount, which might correlate with specific vote types.",
+          "observations": "Contains various vote type IDs that could represent different types of engagement with posts."
+        },
+        {
+          "column_name": "CreationDate",
+          "relevance_reason": "Needed to filter votes from 2010. The query specifically asks about posts in 2010.",
+          "observations": "CreationDate is fully populated. Exploration shows votes exist across multiple years including 2010."
+        },
+        {
+          "column_name": "UserId",
+          "relevance_reason": "Foreign key to identify voters. Could potentially help identify post owners indirectly through voting patterns, though owner identification is primarily through posts table.",
+          "observations": "UserId is fully populated (100% completeness) and represents unique voters in the system."
+        },
+        {
+          "column_name": "BountyAmount",
+          "relevance_reason": "Direct monetary value indicator. Bounties could be a measure of post value, though the hint suggests FavoriteCount is the primary metric.",
+          "observations": "Contains bounty amounts for some votes, representing direct monetary rewards for posts."
+        }
+      ],
+      "table_summary": "The votes table records individual votes on posts, including vote types, bounty amounts, and timestamps. While not containing the direct answer (post owner display name or FavoriteCount), it provides: 1) PostId to link to posts table, 2) CreationDate to filter by 2010, 3) VoteTypeId that might correlate with 'value' metrics like favorites, and 4) BountyAmount as an alternative value indicator. It serves as a bridge table connecting posts to voters and contains temporal filtering capability for 2010 analysis.",
+      "exploration_log": []
+    }
+  },
+  "global_refinement_r0": {
+    "refined_schema": {
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Direct Result - Post ID explicitly requested in output"
+          },
+          {
+            "column_name": "CreaionDate",
+            "relevance_reason": "Filtering - Filter posts to year 2010"
+          },
+          {
+            "column_name": "FavoriteCount",
+            "relevance_reason": "Aggregation - Primary value metric for MAX() to find most valuable post"
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Aggregation - Alternative value metric for MAX()"
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Aggregation - Alternative value metric for MAX()"
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Linking - Foreign key to join with users table"
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Direct Result - Direct source for owner's display name"
+          }
+        ]
+      },
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Linking - Primary key to join with posts.OwnerUserId"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct Result - Alternative source for owner's display name"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreaionDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "FavoriteCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "comments",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not needed for the core logic. The posts table already contains all necessary value metrics (FavoriteCount, Score, ViewCount) and temporal filtering. Comments provide indirect engagement metrics but not the primary value determination."
+      },
+      {
+        "table": "comments",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but rejected because filtering by comment creation date (2010) doesn't guarantee the post itself was created in 2010. The query specifically asks for 'post in 2010', requiring filtering by post creation date, not comment creation date."
+      },
+      {
+        "table": "comments",
+        "column": "Score",
+        "reject_reason": "Originally marked relevant, but rejected because comment scores are not the primary value metric for posts. The hint explicitly mentions MAX(FavoriteCount) from the posts table, and posts already contain their own Score column for post-level scoring."
+      },
+      {
+        "table": "comments",
+        "column": "UserDisplayName",
+        "reject_reason": "Originally marked relevant, but rejected because this is the display name of commenters, not necessarily the post owner. The query specifically requests 'the owner's display name', which is available directly in posts.OwnerDisplayName or via users.DisplayName."
+      },
+      {
+        "table": "votes",
+        "column": "PostId",
+        "reject_reason": "Originally marked relevant, but rejected because votes table is not needed for the core logic. The posts table already contains aggregated value metrics (FavoriteCount, Score). While votes could provide granular data, the aggregated FavoriteCount in posts is the hinted metric."
+      },
+      {
+        "table": "votes",
+        "column": "CreationDate",
+        "reject_reason": "Originally marked relevant, but rejected because filtering by vote creation date (2010) doesn't guarantee the post was created in 2010. The query requires filtering by post creation date, not when votes occurred."
+      },
+      {
+        "table": "votes",
+        "column": "VoteTypeId",
+        "reject_reason": "Originally marked relevant, but rejected because the posts table already contains FavoriteCount which likely aggregates favorite votes. No need to reconstruct this from granular vote data when the aggregated metric is available."
+      },
+      {
+        "table": "votes",
+        "column": "BountyAmount",
+        "reject_reason": "Originally marked relevant, but rejected because while bounty amounts could indicate value, the hint explicitly points to FavoriteCount as the primary metric. BountyAmount is an alternative metric but not the hinted primary approach."
+      }
+    ],
+    "exploration_queries": [
+      "SELECT COUNT(*) as total_posts, COUNT(DISTINCT Id) as unique_posts, MIN(CreaionDate) as earliest, MAX(CreaionDate) as latest FROM posts",
+      "SELECT COUNT(*) as posts_2010 FROM posts WHERE strftime('%Y', CreaionDate) = '2010'",
+      "SELECT COUNT(*) as posts_with_favorite_count, MAX(FavoriteCount) as max_favorites FROM posts WHERE strftime('%Y', CreaionDate) = '2010' AND FavoriteCount IS NOT NULL",
+      "SELECT COUNT(*) as posts_with_owner_display_name, COUNT(DISTINCT OwnerDisplayName) as unique_owner_names FROM posts WHERE strftime('%Y', CreaionDate) = '2010'",
+      "SELECT p.Id, p.FavoriteCount, p.OwnerDisplayName, u.DisplayName as user_display_name FROM posts p LEFT JOIN users u ON p.OwnerUserId = u.Id WHERE strftime('%Y', p.CreaionDate) = '2010' AND p.FavoriteCount IS NOT NULL ORDER BY p.FavoriteCount DESC LIMIT 5"
+    ],
+    "status": "[CONFIRM]"
+  },
+  "global_refinement_r1": {
+    "refined_schema": {
+      "posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Direct Result - Post ID requested in output"
+          },
+          {
+            "column_name": "FavoriteCount",
+            "relevance_reason": "Aggregation - Primary value metric for 'most valuable' based on hint"
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Aggregation - Alternative value metric for 'most valuable'"
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Aggregation - Alternative value metric for 'most valuable'"
+          },
+          {
+            "column_name": "CreaionDate",
+            "relevance_reason": "Filtering - For year 2010 filter using strftime"
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Linking - Foreign key to users table"
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Direct Result - Alternative source for owner's display name (though sometimes NULL)"
+          }
+        ]
+      },
+      "users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Linking - Primary key for join with posts.OwnerUserId"
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Direct Result - Owner's display name requested in output (reliable source)"
+          }
+        ]
+      },
+      "codebase_community.badges": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.comments": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postHistory": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.postLinks": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.posts": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "CreaionDate",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "Score",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "ViewCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerUserId",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "FavoriteCount",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "OwnerDisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.tags": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.users": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          },
+          {
+            "column_name": "DisplayName",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      },
+      "codebase_community.votes": {
+        "relevant_columns": [
+          {
+            "column_name": "Id",
+            "relevance_reason": "Auto-preserved: Shares name with a selected column (potential Foreign Key).",
+            "observations": "Automatically added for graph connectivity."
+          }
+        ]
+      }
+    },
+    "rejected_candidates": [
+      {
+        "table": "comments",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because comments table is not needed for finding most valuable post or owner information"
+      },
+      {
+        "table": "comments",
+        "column": "Score",
+        "reject_reason": "Originally marked relevant, but rejected because comment scores are not relevant to post value metrics"
+      },
+      {
+        "table": "postHistory",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because post history is not needed for finding most valuable post or owner information"
+      },
+      {
+        "table": "postLinks",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because post links are not needed for finding most valuable post or owner information"
+      },
+      {
+        "table": "tags",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because tags are not needed for finding most valuable post or owner information"
+      },
+      {
+        "table": "votes",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because votes table contains granular vote data not needed when posts.Score already provides aggregated value"
+      },
+      {
+        "table": "badges",
+        "column": "Id",
+        "reject_reason": "Originally marked relevant, but rejected because badges table is not needed for finding most valuable post or owner information"
+      }
+    ],
+    "exploration_queries": [],
+    "status": "[CONFIRM]"
+  },
+  "logical_plan": "1. Identify the entity representing posts and the entity representing users, noting the relevant attributes: post unique identifier, creation date, value metric (e.g., score, view count), and owner identifier; user unique identifier and display name.\n2. Filter the posts entity to include only those where the creation date falls within the year 2010.\n3. From the filtered set of posts, determine the single post with the maximum value according to the specified value metric.\n4. Retrieve the unique identifier of that most valuable post and its associated owner identifier.\n5. Perform a join or link between the identified post and the users entity using the owner identifier and the user unique identifier.\n6. From the linked user record, extract the owner's display name.\n7. Output the unique identifier of the post and the display name of its owner."
+}
