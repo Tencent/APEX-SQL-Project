@@ -47,12 +47,11 @@ def normalize_table_name(table_name: str, db_id: str) -> str:
         return table_name
 
     prefix = f"{db_id}."
+    if table_name.startswith(prefix + prefix):
+        return table_name[len(prefix):]
     if table_name.startswith(prefix):
         return table_name
-    elif table_name.startswith(f"{db_id}.{db_id}."):
-        return table_name[len(f"{db_id}."):]
-    else:
-        return f"{db_id}.{table_name}"
+    return prefix + table_name
 
 
 def extract_predicted_tables(result: Dict) -> Set[str]:
