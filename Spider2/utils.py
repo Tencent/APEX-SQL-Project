@@ -439,8 +439,10 @@ def format_tables_to_string(table_dict: Dict[str, Dict[str, Any]], sample_val_li
             result_str += _format_single_group(group_table_dict, sample_val_limit)
         return result_str
     else:
-        # No merging, format as a single group
-        return _format_single_group(table_dict, sample_val_limit)
+        return "".join(
+            _format_single_group({name: table_dict[name]}, sample_val_limit)
+            for name in sorted(table_dict)
+        )
 
 
 
